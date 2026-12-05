@@ -4,6 +4,8 @@ Wallet de Bitcoin didáctica construida desde cero para aprender criptografía y
 
 Inspirada en [Sparrow Wallet](https://sparrowwallet.com/) y [Liana Wallet](https://wizardsardine.com/liana/).
 
+🌐 **Pruébala en el navegador:** [learn-btc.vualt.net](https://learn-btc.vualt.net)
+
 ## ⚠️ Aviso — herramienta de aprendizaje, sin garantías
 
 Este es un **proyecto de aprendizaje**. Todo el código se publica "TAL CUAL" (*as is*),
