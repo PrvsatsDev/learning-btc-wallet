@@ -76,6 +76,16 @@ El objetivo NO es solo construirla — es entender cada concepto mientras la con
   slash command `/decode-tx` (después `/explain-script` y el agente explicador).
 - [ ] Limpieza: pendientes de la revisión de seguridad (7: CSP de Tauri, 8: menores).
 
+### Auditorías (fuera de fases)
+- [x] **Exposición cuántica** (estilo keyhole): xpub/zpub/descriptor → direcciones
+  P2WPKH/P2TR/P2SH-P2WPKH/P2PKH/P2PK → consulta por scripthash (Esplora, orden
+  NATURAL, no el invertido de Electrum) → clasifica y localiza la clave en la tx
+  real. Solo lectura. Tor por SOCKS5 desde Rust (`src-tauri/src/tor.rs`,
+  `socks5h`, aislamiento de circuito por dirección). Tests:
+  `quantum-exposure.test.ts`, `quantumScan.test.ts`. Rust compilado y
+  probado contra Tor real (aislamiento por circuito y .onion de mempool.space OK)
+  y en la app de escritorio (`npm run tauri dev`, 2026-12-05).
+
 ### Ideas para una Fase 6
 - Silent Payments (BIP352) — ECDH sobre secp256k1
 - Etiquetas BIP329 (import/export)

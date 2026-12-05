@@ -1,0 +1,449 @@
+/**
+ * Exposición cuántica: ¿qué monedas tienen su clave pública ya en la blockchain?
+ *
+ * El problema
+ * ───────────
+ * Toda la seguridad de una clave de Bitcoin descansa en el problema del logaritmo
+ * discreto en secp256k1: con la pública P = d·G es inviable sacar d. Un ordenador
+ * cuántico suficientemente grande, con el algoritmo de Shor, lo resolvería en
+ * tiempo polinómico: pública → privada.
+ *
+ * Pero muchas direcciones NO publican la clave pública, solo un hash de ella
+ * (HASH160 = RIPEMD-160(SHA-256(P))). Contra un hash, Shor no sirve; Grover solo
+ * da una ventaja cuadrática, insuficiente. Así que la pregunta clave es:
+ *
+ *     ¿cuándo aparece la clave pública en la cadena?
+ *
+ *   P2PK          → AL RECIBIR. El output es literalmente `<P> OP_CHECKSIG`.
+ *   P2TR          → AL RECIBIR. El output es `OP_1 <Q>`, con Q la clave
+ *                   (ajustada con el tweak) que firma por key-path. Q ES una clave
+ *                   pública: con su privada q se gasta, sin saber nada más.
+ *   P2PKH         → AL GASTAR. La pública va en el scriptSig del input.
+ *   P2SH-P2WPKH   → AL GASTAR. Va en el witness (witness[1]).
+ *   P2WPKH        → AL GASTAR. Va en el witness (witness[1]).
+ *
+ * Una dirección de hash que ya gastó y SIGUE con saldo (porque recibió más de
+ * una vez) está tan expuesta como un P2PK: esa es la reutilización de
+ * direcciones, y por eso este auditor la marca "en peligro".
+ *
+ * Este módulo es puro (sin red): deriva los scripts, clasifica y localiza la
+ * clave dentro de transacciones ya descargadas. La red va en api/quantumScan.ts.
+ */
+
+import { deriveChildPublic, type HDNode } from './hdwallet';
+import { base58Decode, base58CheckEncode } from './base58';
+import { compressPublicKey, decompressPublicKey, type Point } from './secp256k1';
+import { sha256 } from './sha256';
+import { ripemd160Hex } from './ripemd160';
+import { bigintToBytes, bytesToHex } from './hmac';
+import { hexToBytes } from './ecdsa';
+import { createP2PKH, createP2WPKH, addressP2WPKH, addressP2TR } from './script';
+import { tweakPublicKey } from './taproot';
+
+// ─── Tipos de script ────────────────────────────────────────
+
+export type ScriptType = 'p2pk' | 'p2pkh' | 'p2sh-p2wpkh' | 'p2wpkh' | 'p2tr';
+
+export const SCRIPT_TYPES: ScriptType[] = ['p2wpkh', 'p2tr', 'p2sh-p2wpkh', 'p2pkh', 'p2pk'];
+
+export interface ScriptTypeInfo {
+  label: string;
+  bip: string;                         // BIP de la ruta estándar
+  exposedWhen: 'recibir' | 'gastar';   // cuándo aparece la pública en la cadena
+  where: string;                       // dónde se ve exactamente
+}
+
+export const SCRIPT_INFO: Record<ScriptType, ScriptTypeInfo> = {
+  'p2pk':        { label: 'P2PK',        bip: '—',      exposedWhen: 'recibir', where: 'en el propio output: <P> OP_CHECKSIG' },
+  'p2pkh':       { label: 'P2PKH',       bip: 'BIP44',  exposedWhen: 'gastar',  where: 'scriptSig del input: <firma> <P>' },
+  'p2sh-p2wpkh': { label: 'P2SH-P2WPKH', bip: 'BIP49',  exposedWhen: 'gastar',  where: 'witness[1] del input' },
+  'p2wpkh':      { label: 'P2WPKH',      bip: 'BIP84',  exposedWhen: 'gastar',  where: 'witness[1] del input' },
+  'p2tr':        { label: 'P2TR',        bip: 'BIP86',  exposedWhen: 'recibir', where: 'en el propio output: OP_1 <Q>' },
+};
+
+// ─── Entrada: xpub / ypub / zpub / descriptor ───────────────
+
+/**
+ * Versiones de extended key (SLIP-0132). El prefijo solo es una PISTA del tipo de
+ * script: la clave es la misma; ypub/zpub nacieron para que Electrum supiera qué
+ * direcciones generar antes de que existieran los descriptores.
+ */
+interface KeyVersion { prefix: string; mainnet: boolean; isPrivate: boolean; hint: ScriptType[] }
+
+const KEY_VERSIONS: Record<number, KeyVersion> = {
+  0x0488b21e: { prefix: 'xpub', mainnet: true,  isPrivate: false, hint: ['p2wpkh', 'p2tr', 'p2sh-p2wpkh', 'p2pkh', 'p2pk'] },
+  0x049d7cb2: { prefix: 'ypub', mainnet: true,  isPrivate: false, hint: ['p2sh-p2wpkh'] },
+  0x04b24746: { prefix: 'zpub', mainnet: true,  isPrivate: false, hint: ['p2wpkh'] },
+  0x043587cf: { prefix: 'tpub', mainnet: false, isPrivate: false, hint: ['p2wpkh', 'p2tr', 'p2sh-p2wpkh', 'p2pkh', 'p2pk'] },
+  0x044a5262: { prefix: 'upub', mainnet: false, isPrivate: false, hint: ['p2sh-p2wpkh'] },
+  0x045f1cf6: { prefix: 'vpub', mainnet: false, isPrivate: false, hint: ['p2wpkh'] },
+  0x0488ade4: { prefix: 'xprv', mainnet: true,  isPrivate: true,  hint: [] },
+  0x049d7878: { prefix: 'yprv', mainnet: true,  isPrivate: true,  hint: [] },
+  0x04b2430c: { prefix: 'zprv', mainnet: true,  isPrivate: true,  hint: [] },
+  0x04358394: { prefix: 'tprv', mainnet: false, isPrivate: true,  hint: [] },
+  0x044a4e28: { prefix: 'uprv', mainnet: false, isPrivate: true,  hint: [] },
+  0x045f18bc: { prefix: 'vprv', mainnet: false, isPrivate: true,  hint: [] },
+};
+
+/** Una cadena de direcciones a recorrer: el nodo padre de las direcciones …/i */
+export interface ChainSource {
+  chain: number | null;   // 0 recepción, 1 cambio, null si el descriptor fija otra ruta
+  node: HDNode;
+  pathPrefix: string;     // para mostrar: "m/84'/0'/0'/0" o "…/0"
+}
+
+export interface AuditInput {
+  source: 'extended-key' | 'descriptor';
+  prefix: string;               // xpub, zpub, tpub…
+  mainnet: boolean;
+  types: ScriptType[];          // tipos sugeridos (el usuario puede cambiarlos)
+  typeFixed: boolean;           // un descriptor fija el tipo; una xpub no
+  chains: ChainSource[];
+  fingerprint?: string;         // del origen del descriptor, si lo trae
+}
+
+const PRIVATE_KEY_ERROR =
+  'Eso es una clave PRIVADA extendida. Este auditor solo necesita la pública (xpub/zpub…): ' +
+  'nunca pegues claves privadas en una herramienta que se conecta a la red.';
+
+function decodeExtendedKey(str: string): { node: HDNode; version: KeyVersion } {
+  let data: Uint8Array;
+  try {
+    data = base58Decode(str);
+  } catch {
+    throw new Error('No es Base58 válido: revisa que la clave esté completa');
+  }
+  if (data.length !== 82) throw new Error('Longitud inválida: una extended key ocupa 78 bytes + 4 de checksum');
+
+  const payload = data.slice(0, 78);
+  const expected = hexToBytes(sha256(hexToBytes(sha256(payload).hash)).hash).slice(0, 4);
+  if (!data.slice(78).every((b, i) => b === expected[i])) throw new Error('Checksum inválido: ¿falta o sobra algún carácter?');
+
+  const v = data[0] * 0x1000000 + data[1] * 0x10000 + data[2] * 0x100 + data[3];
+  const version = KEY_VERSIONS[v];
+  if (!version) throw new Error(`Versión desconocida 0x${v.toString(16).padStart(8, '0')}`);
+  if (version.isPrivate) throw new Error(PRIVATE_KEY_ERROR);
+  if (data[45] !== 0x02 && data[45] !== 0x03) throw new Error('La clave pública no está comprimida (byte inicial 02/03)');
+
+  const node: HDNode = {
+    privateKey: 0n,
+    publicKey: decompressPublicKey(bytesToHex(data.slice(45, 78))),
+    chainCode: data.slice(13, 45),
+    depth: data[4],
+    index: data[9] * 0x1000000 + data[10] * 0x10000 + data[11] * 0x100 + data[12],
+    parentFingerprint: bytesToHex(data.slice(5, 9)),
+  };
+  return { node, version };
+}
+
+/** Deriva una secuencia de pasos NO hardened (lo único posible desde una xpub). */
+function derivePublicSteps(node: HDNode, steps: number[]): HDNode {
+  return steps.reduce((n, i) => deriveChildPublic(n, i), node);
+}
+
+const DESCRIPTOR_WRAPPERS: { re: RegExp; type: ScriptType }[] = [
+  { re: /^sh\(wpkh\((.+)\)\)$/, type: 'p2sh-p2wpkh' },
+  { re: /^wpkh\((.+)\)$/, type: 'p2wpkh' },
+  { re: /^pkh\((.+)\)$/, type: 'p2pkh' },
+  { re: /^tr\((.+)\)$/, type: 'p2tr' },
+  { re: /^pk\((.+)\)$/, type: 'p2pk' },
+];
+
+/**
+ * Expresión de clave de un descriptor de UNA clave:
+ *   [fp/84h/0h/0h]xpub…/<0;1>/*     (multipath BIP389: recepción y cambio)
+ *   [fp/84h/0h/0h]xpub…/0/*         (solo recepción)
+ */
+const KEY_EXPR = /^(?:\[([0-9a-fA-F]{8})((?:\/\d+[h']?)*)\])?([1-9A-HJ-NP-Za-km-z]{100,120})((?:\/\d+)*)(?:\/<(\d+);(\d+)>)?\/\*$/;
+
+function parseDescriptor(desc: string): AuditInput {
+  const body = desc.replace(/#[a-z0-9]{8}$/, '');
+  const wrapper = DESCRIPTOR_WRAPPERS.find(w => w.re.test(body));
+  if (!wrapper) {
+    throw new Error('Descriptor no soportado: usa uno de una sola clave (wpkh, sh(wpkh), pkh, tr o pk)');
+  }
+  const inner = body.match(wrapper.re)![1];
+  if (wrapper.type === 'p2tr' && inner.includes(',')) {
+    throw new Error('tr() con árbol de scripts no está soportado aquí: solo Taproot de una clave (BIP86)');
+  }
+  const m = inner.match(KEY_EXPR);
+  if (!m) throw new Error('Expresión de clave no reconocida: se espera [origen]xpub/<0;1>/* o xpub/0/*');
+
+  const [, fp, originPath, key, fixed, mpA, mpB] = m;
+  const { node, version } = decodeExtendedKey(key);
+  const fixedSteps = fixed ? fixed.split('/').filter(Boolean).map(Number) : [];
+  const base = derivePublicSteps(node, fixedSteps);
+  const origin = fp ? `m${(originPath ?? '').replace(/h/g, "'")}` : '…';
+  const baseLabel = origin + fixedSteps.map(s => `/${s}`).join('');
+
+  let chains: ChainSource[];
+  if (mpA !== undefined) {
+    chains = [Number(mpA), Number(mpB)].map(c => ({
+      chain: c, node: deriveChildPublic(base, c), pathPrefix: `${baseLabel}/${c}`,
+    }));
+  } else {
+    const last = fixedSteps.length ? fixedSteps[fixedSteps.length - 1] : null;
+    chains = [{ chain: last === 0 || last === 1 ? last : null, node: base, pathPrefix: baseLabel }];
+  }
+
+  return {
+    source: 'descriptor',
+    prefix: version.prefix,
+    mainnet: version.mainnet,
+    types: [wrapper.type],
+    typeFixed: true,
+    chains,
+    fingerprint: fp?.toLowerCase(),
+  };
+}
+
+/**
+ * Interpreta lo que pega el usuario: una extended key pública (xpub/ypub/zpub/
+ * tpub/upub/vpub, normalmente de CUENTA, profundidad 3) o un descriptor de una clave.
+ */
+export function parseAuditInput(raw: string): AuditInput {
+  const input = raw.trim().replace(/\s+/g, '');
+  if (!input) throw new Error('Pega una xpub/zpub o un descriptor');
+  if (/^[xyztuv]prv/.test(input)) throw new Error(PRIVATE_KEY_ERROR);
+  if (input.includes('(')) return parseDescriptor(input);
+
+  const { node, version } = decodeExtendedKey(input);
+  return {
+    source: 'extended-key',
+    prefix: version.prefix,
+    mainnet: version.mainnet,
+    types: version.hint,
+    typeFixed: false,
+    chains: [0, 1].map(c => ({ chain: c, node: deriveChildPublic(node, c), pathPrefix: `…/${c}` })),
+  };
+}
+
+// ─── Scripts derivados ──────────────────────────────────────
+
+export interface DerivedScript {
+  type: ScriptType;
+  publicKey: string;       // pública comprimida derivada (33 bytes hex)
+  exposedKey: string;      // la clave que acabaría en la cadena (en P2TR, la output key Q x-only)
+  scriptPubKey: string;    // hex
+  address: string | null;  // P2PK no tiene formato de dirección
+  scripthash: string;      // sha256(scriptPubKey) en orden NATURAL (formato Esplora)
+}
+
+function hash160(bytes: Uint8Array): Uint8Array {
+  return hexToBytes(ripemd160Hex(hexToBytes(sha256(bytes).hash)));
+}
+
+/**
+ * scripthash para la API de Esplora / mempool.space: sha256(scriptPubKey) tal cual.
+ * OJO: Electrum usa el MISMO hash pero con los bytes invertidos. Comprobado contra
+ * mempool.space con el P2PK del bloque génesis (solo responde al orden natural).
+ */
+export function esploraScripthash(scriptPubKeyHex: string): string {
+  return sha256(hexToBytes(scriptPubKeyHex)).hash;
+}
+
+export function deriveScript(pub: Point, type: ScriptType, mainnet: boolean): DerivedScript {
+  const pubHex = compressPublicKey(pub);
+  const pubBytes = hexToBytes(pubHex);
+  let spk: Uint8Array;
+  let address: string | null;
+  let exposedKey = pubHex;
+
+  switch (type) {
+    case 'p2pk':
+      // <33 bytes P> OP_CHECKSIG — la forma original de Satoshi (aquí comprimida)
+      spk = new Uint8Array([0x21, ...pubBytes, 0xac]);
+      address = null;
+      break;
+    case 'p2pkh': {
+      const h = hash160(pubBytes);
+      spk = createP2PKH(h);
+      address = base58CheckEncode(mainnet ? 0x00 : 0x6f, h).address;
+      break;
+    }
+    case 'p2sh-p2wpkh': {
+      // El redeemScript es un P2WPKH; el output solo guarda el HASH160 de ese script
+      const redeem = createP2WPKH(hash160(pubBytes));
+      const h = hash160(redeem);
+      spk = new Uint8Array([0xa9, 0x14, ...h, 0x87]);   // OP_HASH160 <20> OP_EQUAL
+      address = base58CheckEncode(mainnet ? 0x05 : 0xc4, h).address;
+      break;
+    }
+    case 'p2wpkh': {
+      const h = hash160(pubBytes);
+      spk = createP2WPKH(h);
+      address = addressP2WPKH(h, mainnet);
+      break;
+    }
+    case 'p2tr': {
+      // BIP86: Q = P + taggedHash("TapTweak", P.x)·G, sin árbol de scripts
+      const { outputKey } = tweakPublicKey(pub!.x);
+      const q = bigintToBytes(outputKey, 32);
+      spk = new Uint8Array([0x51, 0x20, ...q]);
+      address = addressP2TR(q, mainnet);
+      exposedKey = bytesToHex(q);
+      break;
+    }
+  }
+
+  const scriptPubKey = bytesToHex(spk);
+  return { type, publicKey: pubHex, exposedKey, scriptPubKey, address, scripthash: esploraScripthash(scriptPubKey) };
+}
+
+/** Deriva la dirección `index` de una cadena para un tipo de script. */
+export function deriveAt(source: ChainSource, index: number, type: ScriptType, mainnet: boolean): DerivedScript & { path: string } {
+  const child = deriveChildPublic(source.node, index);
+  return { ...deriveScript(child.publicKey, type, mainnet), path: `${source.pathPrefix}/${index}` };
+}
+
+// ─── Clasificación ──────────────────────────────────────────
+
+export interface TxoStats {
+  funded_txo_count: number;
+  funded_txo_sum: number;
+  spent_txo_count: number;
+  spent_txo_sum: number;
+  tx_count: number;
+}
+
+export type ExposureStatus = 'peligro' | 'expuesta-vacia' | 'reutilizada-saldo' | 'limpia' | 'sin-uso';
+
+export interface Classification {
+  status: ExposureStatus;
+  balance: number;        // sats (confirmado + mempool)
+  received: number;       // nº de outputs recibidos
+  spent: number;          // nº de outputs gastados
+  keyOnChain: boolean;    // ¿la clave pública ya es visible para cualquiera?
+  reason: string;
+}
+
+export const STATUS_INFO: Record<ExposureStatus, { label: string; order: number }> = {
+  'peligro':           { label: 'En peligro',         order: 0 },
+  'reutilizada-saldo': { label: 'Reutilizada · saldo', order: 1 },
+  'expuesta-vacia':    { label: 'Expuesta · vacía',   order: 2 },
+  'limpia':            { label: 'Limpia',             order: 3 },
+  'sin-uso':           { label: 'Sin uso',            order: 4 },
+};
+
+/**
+ * Clasifica una dirección a partir de las estadísticas del servidor.
+ *
+ * Contamos también la mempool: un gasto pendiente YA ha difundido la clave a
+ * todos los nodos, aunque aún no esté en un bloque. Esa ventana (~10 min de
+ * media) es justo la del "ataque en tránsito": un atacante cuántico muy rápido
+ * podría derivar la privada y emitir un gasto rival con más fee.
+ */
+export function classify(type: ScriptType, chain: TxoStats, mempool: TxoStats): Classification {
+  const received = chain.funded_txo_count + mempool.funded_txo_count;
+  const spent = chain.spent_txo_count + mempool.spent_txo_count;
+  const balance = chain.funded_txo_sum + mempool.funded_txo_sum - chain.spent_txo_sum - mempool.spent_txo_sum;
+  const txCount = chain.tx_count + mempool.tx_count;
+  const atReceive = SCRIPT_INFO[type].exposedWhen === 'recibir';
+  const keyOnChain = atReceive ? received > 0 : spent > 0;
+
+  let status: ExposureStatus;
+  let reason: string;
+  if (txCount === 0) {
+    status = 'sin-uso';
+    reason = 'Nunca ha recibido nada.';
+  } else if (keyOnChain && balance > 0) {
+    status = 'peligro';
+    reason = atReceive
+      ? `${SCRIPT_INFO[type].label} publica la clave al recibir: estos fondos la tienen visible desde el primer día.`
+      : 'Ya se gastó desde aquí (la clave quedó en la cadena) y aún le quedan fondos: reutilización.';
+  } else if (keyOnChain) {
+    status = 'expuesta-vacia';
+    reason = 'La clave ya es pública, pero no hay fondos. Si vuelve a recibir, estarían en peligro.';
+  } else if (received > 1) {
+    status = 'reutilizada-saldo';
+    reason = 'Ha recibido varias veces sin gastar: la clave sigue oculta tras el hash, pero en cuanto gastes UNA de las monedas quedarán todas expuestas (y ya enlaza tus pagos: privacidad).';
+  } else {
+    status = 'limpia';
+    reason = 'Usada una vez y la clave sigue oculta tras el hash.';
+  }
+
+  return { status, balance, received, spent, keyOnChain, reason };
+}
+
+// ─── Localizar la clave en la cadena (verificación) ─────────
+
+/** Lo mínimo que necesitamos de una tx en formato Esplora. */
+export interface TxLike {
+  txid: string;
+  status: { confirmed: boolean; block_height?: number };
+  vin: { scriptsig: string; witness?: string[]; prevout: { scriptpubkey: string } | null }[];
+  vout: { scriptpubkey: string }[];
+}
+
+export interface ExposureEvidence {
+  txid: string;
+  kind: 'output' | 'input';
+  index: number;           // nº de output o de input
+  field: string;           // dónde: "output", "scriptSig", "witness[1]"
+  foundKey: string;        // la clave tal cual aparece en la tx
+  matches: boolean;        // ¿coincide con la que hemos derivado nosotros?
+  confirmed: boolean;
+  blockHeight?: number;
+}
+
+/** Trocea un script en sus pushes de datos (scriptSig de P2PKH / P2SH). */
+export function parsePushes(hex: string): string[] {
+  const b = hexToBytes(hex);
+  const out: string[] = [];
+  let i = 0;
+  while (i < b.length) {
+    const op = b[i++];
+    let len: number;
+    if (op >= 0x01 && op <= 0x4b) len = op;
+    else if (op === 0x4c) len = b[i++];
+    else if (op === 0x4d) { len = b[i] | (b[i + 1] << 8); i += 2; }
+    else continue;   // opcodes sin datos (OP_0, etc.)
+    out.push(bytesToHex(b.slice(i, i + len)));
+    i += len;
+  }
+  return out;
+}
+
+/**
+ * Busca, en el historial descargado, la tx que dejó la clave a la vista y comprueba
+ * que la clave que aparece ES la que hemos derivado de la xpub. No nos fiamos de
+ * la clasificación por estadísticas: lo vemos en los bytes.
+ *
+ * Si hay varias, devuelve la más antigua de las descargadas (la API pagina el
+ * historial: en direcciones muy usadas puede no ser la primera absoluta).
+ */
+export function findExposure(txs: TxLike[], d: DerivedScript): ExposureEvidence | null {
+  const found: ExposureEvidence[] = [];
+  const atReceive = SCRIPT_INFO[d.type].exposedWhen === 'recibir';
+
+  for (const tx of txs) {
+    const base = { txid: tx.txid, confirmed: tx.status.confirmed, blockHeight: tx.status.block_height };
+    if (atReceive) {
+      tx.vout.forEach((o, index) => {
+        if (o.scriptpubkey !== d.scriptPubKey) return;
+        // P2PK: 21 <33 bytes> ac   ·   P2TR: 51 20 <32 bytes>
+        const foundKey = d.type === 'p2pk' ? o.scriptpubkey.slice(2, 68) : o.scriptpubkey.slice(4, 68);
+        found.push({ ...base, kind: 'output', index, field: 'output', foundKey, matches: foundKey === d.exposedKey });
+      });
+    } else {
+      tx.vin.forEach((input, index) => {
+        if (input.prevout?.scriptpubkey !== d.scriptPubKey) return;
+        let foundKey = '';
+        let field = '';
+        if (d.type === 'p2pkh') {
+          const pushes = parsePushes(input.scriptsig);
+          foundKey = pushes[pushes.length - 1] ?? '';
+          field = 'scriptSig';
+        } else {
+          foundKey = input.witness?.[1] ?? '';
+          field = 'witness[1]';
+        }
+        found.push({ ...base, kind: 'input', index, field, foundKey, matches: foundKey === d.exposedKey });
+      });
+    }
+  }
+
+  if (found.length === 0) return null;
+  const rank = (e: ExposureEvidence) => (e.confirmed ? e.blockHeight ?? 0 : Number.MAX_SAFE_INTEGER);
+  return found.reduce((a, b) => (rank(b) < rank(a) ? b : a));
+}
