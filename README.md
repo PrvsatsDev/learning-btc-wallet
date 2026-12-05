@@ -31,7 +31,7 @@ responsabilidad.
 ## Stack
 
 - **TypeScript + React** — frontend interactivo con tipado explícito
-- **Tauri** — andamiaje presente para empaquetado nativo futuro (opcional, requiere Rust; la app corre en el navegador sin él)
+- **Tauri** — app de escritorio opcional (requiere Rust). La app corre entera en el navegador; Tauri solo añade lo que un navegador no puede hacer, como salir por Tor (SOCKS5) en el auditor de exposición cuántica
 - **Criptografía propia** — todo implementado desde cero, sin librerías externas
 
 ## Qué hay implementado
@@ -84,6 +84,39 @@ npm install
 
 # Servidor de desarrollo (abre en el navegador)
 npm run dev
+```
+
+### App de escritorio (Tauri) — opcional
+
+Solo hace falta para usar **Tor** en el auditor de exposición cuántica. Requisitos en
+Linux/WSL (Debian/Ubuntu):
+
+```bash
+# Rust (se instala en ~/.cargo)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+
+# Dependencias de sistema de Tauri v2
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
+  libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
+# Tor (proxy SOCKS5 en 127.0.0.1:9050)
+sudo apt install tor
+```
+
+Rust queda en `~/.cargo/bin`, que **no está en el PATH** de las terminales ya abiertas.
+Si `npm run tauri dev` falla con `failed to run 'cargo metadata' … No such file or
+directory`, es eso. Cárgalo en la sesión o déjalo fijo en `~/.bashrc`:
+
+```bash
+. "$HOME/.cargo/env"                          # solo esta terminal
+echo '. "$HOME/.cargo/env"' >> ~/.bashrc      # para siempre (luego: source ~/.bashrc)
+```
+
+Y después:
+
+```bash
+npm run tauri dev                 # app de escritorio en modo desarrollo
+(cd src-tauri && cargo test)      # tests de la parte Rust
 ```
 
 ### Fase 3 — Wallet funcional
@@ -151,11 +184,41 @@ desde cero y verificada contra vectores oficiales (BIP32 / BIP341 / BIP342 / BIP
 | **MuSig2 (BIP327)** | Firma Schnorr agregada n-de-n: agregación de claves con coeficientes (defensa rogue-key), dos nonces + coef `b` (las 2 rondas), firmas parciales → una sola firma | `src/crypto/musig2.ts`, `src/components/MuSig2Explorer.tsx` |
 | **Timelocks (Liana)** | `OP_CHECKSEQUENCEVERIFY`/`OP_CHECKLOCKTIMEVERIFY` en el intérprete (BIP68/112/65) y bóveda Taproot con ruta de recuperación con retardo | `src/crypto/timelock.ts`, `src/components/TimelockExplorer.tsx` |
 
+| **Árbol BIP32** | Visualizador navegable del árbol de derivación, con la frontera watch-only (dónde basta la xpub y dónde hace falta la clave privada) | `src/crypto/bip32-tree.ts`, `src/components/Bip32TreeExplorer.tsx` |
+| **Vista de transacción** | Inputs → outputs con importes verificados contra la tx previa | `src/crypto/tx-view.ts`, `src/components/TxFlowExplorer.tsx` |
+| **Timeline de UTXOs** | Historial por dirección reconstruido y comprobado contra `/utxo` del servidor | `src/api/utxoTimeline.ts`, `src/components/UtxoTimelineExplorer.tsx` |
+
 Además: una sección de **Referencia** con todos los BIPs usados en la app (`src/components/BipReference.tsx`).
 
 Cada explorador hace algo real y verificable: montar el descriptor y las direcciones, firmar
 un gasto Taproot script-path y ejecutar el witness con el intérprete, o agregar n firmas
 MuSig2 y comprobar que verifican como una sola firma Schnorr.
+
+### Auditorías
+
+#### Exposición cuántica
+
+Inspirada en [keyhole](https://github.com/callebtc/keyhole), pero solo para **tus**
+wallets, no para toda la blockchain. Un ordenador cuántico suficientemente grande podría
+sacar la clave privada a partir de la **clave pública** (algoritmo de Shor); lo que la
+protege mientras tanto es que solo se publique un **hash**. La clave queda expuesta:
+
+- **al recibir**, en P2PK y P2TR (la *output key* va en la propia dirección);
+- **al gastar**, en P2PKH, P2SH-P2WPKH y P2WPKH (va en el scriptSig o en el witness).
+
+Pegas una xpub/ypub/zpub (o tpub/upub/vpub) o un descriptor de clave única (`wpkh`,
+`sh(wpkh)`, `pkh`, `tr`, `pk`, multipath `/<0;1>/*`). La herramienta deriva las
+direcciones con gap limit, consulta cada scripthash en un servidor Esplora y clasifica:
+**en peligro** (con saldo y la clave ya publicada), reutilizada, expuesta pero vacía,
+limpia o sin uso. Además, señala la transacción real donde aparece tu clave. Es de solo
+lectura: las claves privadas se rechazan y la xpub nunca va en los informes JSON/CSV.
+
+En la app de escritorio puede salir por **Tor** (`socks5h`, sin fugas de DNS), con la
+`.onion` de mempool.space y un circuito distinto por dirección para que el servidor no
+pueda relacionarlas. En el navegador solo hay conexión directa.
+
+Archivos: `src/crypto/quantum-exposure.ts`, `src/api/quantumScan.ts`,
+`src/components/QuantumAuditor.tsx`, `src-tauri/src/tor.rs`.
 
 ## Uso en equipo air-gapped
 
@@ -199,15 +262,21 @@ la garantía: sin red, aunque algo lo intentara, nada puede salir.
 - [x] **Fase 1** — Fundamentos criptográficos (SHA-256, RIPEMD-160, secp256k1, Base58Check)
 - [x] **Fase 2** — Primitivas Bitcoin (firmas, UTXOs, transacciones, scripts, HD Wallets)
 - [x] **Fase 3** — Wallet funcional (seed phrase, derivación, conexión a red, firma BIP143 y broadcast)
-- [ ] **Fase 4** — UI visual estilo Sparrow/Liana *(en curso)*
+- [x] **Fase 4** — UI visual estilo Sparrow/Liana
   - [x] PSBT (BIP174) y multisig P2WSH con descriptores watch-only
   - [x] Taproot completo (key-path, script-path, sighash BIP341) y multisig `tr(NUMS, sortedmulti_a)`
   - [x] MuSig2 (BIP327): firma Schnorr agregada n-de-n
   - [x] Timelocks `OP_CSV`/`OP_CLTV` y bóveda de recuperación estilo Liana
   - [x] Taproot Multisig watch-only con tus xpubs + saldo real vía mempool.space
-  - [ ] Visualizador navegable del árbol de derivación BIP32
-  - [ ] Vista inputs → outputs de una transacción
-  - [ ] Timeline de UTXOs por dirección
+  - [x] Visualizador navegable del árbol de derivación BIP32
+  - [x] Vista inputs → outputs de una transacción
+  - [x] Timeline de UTXOs por dirección
+- [ ] **Fase 5** — Miniscript, gestión de fees y Claude Code *(en curso)*
+  - [x] Firma y broadcast bloqueados en mainnet (solo testnet4/signet)
+  - [ ] Miniscript + bóveda Liana de punta a punta
+  - [ ] RBF / CPFP + coin control estilo Sparrow
+  - [ ] Hooks y slash commands de Claude Code
+- [x] **Auditoría de exposición cuántica** (xpub/descriptor + Tor)
 
 ## Licencia
 
