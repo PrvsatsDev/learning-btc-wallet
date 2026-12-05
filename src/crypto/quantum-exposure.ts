@@ -21,6 +21,11 @@
  *   P2PKH         → AL GASTAR. La pública va en el scriptSig del input.
  *   P2SH-P2WPKH   → AL GASTAR. Va en el witness (witness[1]).
  *   P2WPKH        → AL GASTAR. Va en el witness (witness[1]).
+ *   Multisig      → AL GASTAR, y TODAS a la vez: el input publica el script
+ *   (P2SH / P2WSH)  completo `OP_m <P1> … <Pn> OP_n OP_CHECKMULTISIG`, con las n
+ *                   claves, no solo las de quien firma. Es lo que hay debajo de
+ *                   las carteras multisig de Electrum y de sus carteras 2FA
+ *                   (TrustedCoin: un 2-de-3 con dos claves tuyas y una del servidor).
  *
  * Una dirección de hash que ya gastó y SIGUE con saldo (porque recibió más de
  * una vez) está tan expuesta como un P2PK: esa es la reutilización de
@@ -37,14 +42,23 @@ import { sha256 } from './sha256';
 import { ripemd160Hex } from './ripemd160';
 import { bigintToBytes, bytesToHex } from './hmac';
 import { hexToBytes } from './ecdsa';
-import { createP2PKH, createP2WPKH, addressP2WPKH, addressP2TR } from './script';
+import { createP2PKH, createP2WPKH, createMultisig, addressP2WPKH, addressP2TR, addressP2WSH } from './script';
+import { sortPubKeysBIP67 } from './descriptor';
 import { tweakPublicKey } from './taproot';
 
 // ─── Tipos de script ────────────────────────────────────────
 
-export type ScriptType = 'p2pk' | 'p2pkh' | 'p2sh-p2wpkh' | 'p2wpkh' | 'p2tr';
+export type ScriptType =
+  | 'p2pk' | 'p2pkh' | 'p2sh-p2wpkh' | 'p2wpkh' | 'p2tr'      // una clave
+  | 'p2sh-multi' | 'p2sh-p2wsh-multi' | 'p2wsh-multi';        // multisig m-de-n
 
-export const SCRIPT_TYPES: ScriptType[] = ['p2wpkh', 'p2tr', 'p2sh-p2wpkh', 'p2pkh', 'p2pk'];
+export const SINGLE_SCRIPT_TYPES: ScriptType[] = ['p2wpkh', 'p2tr', 'p2sh-p2wpkh', 'p2pkh', 'p2pk'];
+export const MULTISIG_SCRIPT_TYPES: ScriptType[] = ['p2sh-multi', 'p2sh-p2wsh-multi', 'p2wsh-multi'];
+export const SCRIPT_TYPES: ScriptType[] = [...SINGLE_SCRIPT_TYPES, ...MULTISIG_SCRIPT_TYPES];
+
+export function isMultisigType(t: ScriptType): boolean {
+  return MULTISIG_SCRIPT_TYPES.includes(t);
+}
 
 export interface ScriptTypeInfo {
   label: string;
@@ -59,6 +73,9 @@ export const SCRIPT_INFO: Record<ScriptType, ScriptTypeInfo> = {
   'p2sh-p2wpkh': { label: 'P2SH-P2WPKH', bip: 'BIP49',  exposedWhen: 'gastar',  where: 'witness[1] del input' },
   'p2wpkh':      { label: 'P2WPKH',      bip: 'BIP84',  exposedWhen: 'gastar',  where: 'witness[1] del input' },
   'p2tr':        { label: 'P2TR',        bip: 'BIP86',  exposedWhen: 'recibir', where: 'en el propio output: OP_1 <Q>' },
+  'p2sh-multi':       { label: 'P2SH multisig',       bip: 'BIP16',  exposedWhen: 'gastar', where: 'scriptSig: OP_0 <firmas> <redeemScript con las n claves>' },
+  'p2sh-p2wsh-multi': { label: 'P2SH-P2WSH multisig', bip: 'BIP141', exposedWhen: 'gastar', where: 'último elemento del witness: witnessScript con las n claves' },
+  'p2wsh-multi':      { label: 'P2WSH multisig',      bip: 'BIP141', exposedWhen: 'gastar', where: 'último elemento del witness: witnessScript con las n claves' },
 };
 
 // ─── Entrada: xpub / ypub / zpub / descriptor ───────────────
@@ -68,28 +85,56 @@ export const SCRIPT_INFO: Record<ScriptType, ScriptTypeInfo> = {
  * script: la clave es la misma; ypub/zpub nacieron para que Electrum supiera qué
  * direcciones generar antes de que existieran los descriptores.
  */
-interface KeyVersion { prefix: string; mainnet: boolean; isPrivate: boolean; hint: ScriptType[] }
+interface KeyVersion {
+  prefix: string;
+  mainnet: boolean;
+  isPrivate: boolean;
+  hint: ScriptType[];        // tipos sugeridos si se usa sola
+  multiHint: ScriptType[];   // tipos sugeridos si es un cosignatario de un multisig
+}
+
+const ALL_SINGLE = SINGLE_SCRIPT_TYPES;
+const ALL_MULTI = MULTISIG_SCRIPT_TYPES;
 
 const KEY_VERSIONS: Record<number, KeyVersion> = {
-  0x0488b21e: { prefix: 'xpub', mainnet: true,  isPrivate: false, hint: ['p2wpkh', 'p2tr', 'p2sh-p2wpkh', 'p2pkh', 'p2pk'] },
-  0x049d7cb2: { prefix: 'ypub', mainnet: true,  isPrivate: false, hint: ['p2sh-p2wpkh'] },
-  0x04b24746: { prefix: 'zpub', mainnet: true,  isPrivate: false, hint: ['p2wpkh'] },
-  0x043587cf: { prefix: 'tpub', mainnet: false, isPrivate: false, hint: ['p2wpkh', 'p2tr', 'p2sh-p2wpkh', 'p2pkh', 'p2pk'] },
-  0x044a5262: { prefix: 'upub', mainnet: false, isPrivate: false, hint: ['p2sh-p2wpkh'] },
-  0x045f1cf6: { prefix: 'vpub', mainnet: false, isPrivate: false, hint: ['p2wpkh'] },
-  0x0488ade4: { prefix: 'xprv', mainnet: true,  isPrivate: true,  hint: [] },
-  0x049d7878: { prefix: 'yprv', mainnet: true,  isPrivate: true,  hint: [] },
-  0x04b2430c: { prefix: 'zprv', mainnet: true,  isPrivate: true,  hint: [] },
-  0x04358394: { prefix: 'tprv', mainnet: false, isPrivate: true,  hint: [] },
-  0x044a4e28: { prefix: 'uprv', mainnet: false, isPrivate: true,  hint: [] },
-  0x045f18bc: { prefix: 'vprv', mainnet: false, isPrivate: true,  hint: [] },
+  0x0488b21e: { prefix: 'xpub', mainnet: true,  isPrivate: false, hint: ALL_SINGLE,      multiHint: ALL_MULTI },
+  0x049d7cb2: { prefix: 'ypub', mainnet: true,  isPrivate: false, hint: ['p2sh-p2wpkh'], multiHint: ALL_MULTI },
+  0x04b24746: { prefix: 'zpub', mainnet: true,  isPrivate: false, hint: ['p2wpkh'],      multiHint: ALL_MULTI },
+  0x0295b43f: { prefix: 'Ypub', mainnet: true,  isPrivate: false, hint: [],              multiHint: ['p2sh-p2wsh-multi'] },
+  0x02aa7ed3: { prefix: 'Zpub', mainnet: true,  isPrivate: false, hint: [],              multiHint: ['p2wsh-multi'] },
+  0x043587cf: { prefix: 'tpub', mainnet: false, isPrivate: false, hint: ALL_SINGLE,      multiHint: ALL_MULTI },
+  0x044a5262: { prefix: 'upub', mainnet: false, isPrivate: false, hint: ['p2sh-p2wpkh'], multiHint: ALL_MULTI },
+  0x045f1cf6: { prefix: 'vpub', mainnet: false, isPrivate: false, hint: ['p2wpkh'],      multiHint: ALL_MULTI },
+  0x024289ef: { prefix: 'Upub', mainnet: false, isPrivate: false, hint: [],              multiHint: ['p2sh-p2wsh-multi'] },
+  0x02575483: { prefix: 'Vpub', mainnet: false, isPrivate: false, hint: [],              multiHint: ['p2wsh-multi'] },
+  0x0488ade4: { prefix: 'xprv', mainnet: true,  isPrivate: true,  hint: [], multiHint: [] },
+  0x049d7878: { prefix: 'yprv', mainnet: true,  isPrivate: true,  hint: [], multiHint: [] },
+  0x04b2430c: { prefix: 'zprv', mainnet: true,  isPrivate: true,  hint: [], multiHint: [] },
+  0x0295b005: { prefix: 'Yprv', mainnet: true,  isPrivate: true,  hint: [], multiHint: [] },
+  0x02aa7a99: { prefix: 'Zprv', mainnet: true,  isPrivate: true,  hint: [], multiHint: [] },
+  0x04358394: { prefix: 'tprv', mainnet: false, isPrivate: true,  hint: [], multiHint: [] },
+  0x044a4e28: { prefix: 'uprv', mainnet: false, isPrivate: true,  hint: [], multiHint: [] },
+  0x045f18bc: { prefix: 'vprv', mainnet: false, isPrivate: true,  hint: [], multiHint: [] },
+  0x024285b5: { prefix: 'Uprv', mainnet: false, isPrivate: true,  hint: [], multiHint: [] },
+  0x02575048: { prefix: 'Vprv', mainnet: false, isPrivate: true,  hint: [], multiHint: [] },
 };
 
-/** Una cadena de direcciones a recorrer: el nodo padre de las direcciones …/i */
+/**
+ * Una cadena de direcciones a recorrer: los nodos padre de las direcciones …/i.
+ * Una wallet de una clave tiene un solo nodo; un multisig, uno por cosignatario,
+ * y cada dirección combina la clave i-ésima de TODOS ellos.
+ */
 export interface ChainSource {
   chain: number | null;   // 0 recepción, 1 cambio, null si el descriptor fija otra ruta
-  node: HDNode;
+  nodes: HDNode[];
   pathPrefix: string;     // para mostrar: "m/84'/0'/0'/0" o "…/0"
+  multisig?: MultisigPolicy;
+}
+
+export interface MultisigPolicy {
+  m: number;          // firmas necesarias
+  n: number;          // claves en total
+  sorted: boolean;    // sortedmulti (BIP67, lo que hace Electrum) o multi (orden del descriptor)
 }
 
 export interface AuditInput {
@@ -100,6 +145,7 @@ export interface AuditInput {
   typeFixed: boolean;           // un descriptor fija el tipo; una xpub no
   chains: ChainSource[];
   fingerprint?: string;         // del origen del descriptor, si lo trae
+  multisig?: MultisigPolicy & { thresholdFixed: boolean };   // el descriptor fija m; varias xpubs no
 }
 
 const PRIVATE_KEY_ERROR =
@@ -149,24 +195,28 @@ const DESCRIPTOR_WRAPPERS: { re: RegExp; type: ScriptType }[] = [
   { re: /^pk\((.+)\)$/, type: 'p2pk' },
 ];
 
+/** Multisig: el orden importa (sh(wsh(…)) antes que sh(…)). Grupo 1 = "sorted" o vacío. */
+const MULTISIG_WRAPPERS: { re: RegExp; type: ScriptType }[] = [
+  { re: /^sh\(wsh\((sorted)?multi\((.+)\)\)\)$/, type: 'p2sh-p2wsh-multi' },
+  { re: /^wsh\((sorted)?multi\((.+)\)\)$/, type: 'p2wsh-multi' },
+  { re: /^sh\((sorted)?multi\((.+)\)\)$/, type: 'p2sh-multi' },
+];
+
 /**
- * Expresión de clave de un descriptor de UNA clave:
+ * Expresión de clave de un descriptor:
  *   [fp/84h/0h/0h]xpub…/<0;1>/*     (multipath BIP389: recepción y cambio)
  *   [fp/84h/0h/0h]xpub…/0/*         (solo recepción)
  */
 const KEY_EXPR = /^(?:\[([0-9a-fA-F]{8})((?:\/\d+[h']?)*)\])?([1-9A-HJ-NP-Za-km-z]{100,120})((?:\/\d+)*)(?:\/<(\d+);(\d+)>)?\/\*$/;
 
-function parseDescriptor(desc: string): AuditInput {
-  const body = desc.replace(/#[a-z0-9]{8}$/, '');
-  const wrapper = DESCRIPTOR_WRAPPERS.find(w => w.re.test(body));
-  if (!wrapper) {
-    throw new Error('Descriptor no soportado: usa uno de una sola clave (wpkh, sh(wpkh), pkh, tr o pk)');
-  }
-  const inner = body.match(wrapper.re)![1];
-  if (wrapper.type === 'p2tr' && inner.includes(',')) {
-    throw new Error('tr() con árbol de scripts no está soportado aquí: solo Taproot de una clave (BIP86)');
-  }
-  const m = inner.match(KEY_EXPR);
+interface ParsedKeyExpr {
+  version: KeyVersion;
+  fingerprint?: string;
+  chains: { chain: number | null; node: HDNode; label: string }[];
+}
+
+function parseKeyExpr(expr: string): ParsedKeyExpr {
+  const m = expr.match(KEY_EXPR);
   if (!m) throw new Error('Expresión de clave no reconocida: se espera [origen]xpub/<0;1>/* o xpub/0/*');
 
   const [, fp, originPath, key, fixed, mpA, mpB] = m;
@@ -176,45 +226,150 @@ function parseDescriptor(desc: string): AuditInput {
   const origin = fp ? `m${(originPath ?? '').replace(/h/g, "'")}` : '…';
   const baseLabel = origin + fixedSteps.map(s => `/${s}`).join('');
 
-  let chains: ChainSource[];
+  let chains: ParsedKeyExpr['chains'];
   if (mpA !== undefined) {
-    chains = [Number(mpA), Number(mpB)].map(c => ({
-      chain: c, node: deriveChildPublic(base, c), pathPrefix: `${baseLabel}/${c}`,
-    }));
+    chains = [Number(mpA), Number(mpB)].map(c => ({ chain: c, node: deriveChildPublic(base, c), label: `${baseLabel}/${c}` }));
   } else {
     const last = fixedSteps.length ? fixedSteps[fixedSteps.length - 1] : null;
-    chains = [{ chain: last === 0 || last === 1 ? last : null, node: base, pathPrefix: baseLabel }];
+    chains = [{ chain: last === 0 || last === 1 ? last : null, node: base, label: baseLabel }];
+  }
+  return { version, fingerprint: fp?.toLowerCase(), chains };
+}
+
+function parseDescriptor(desc: string): AuditInput {
+  const body = desc.replace(/#[a-z0-9]{8}$/, '');
+
+  const multi = MULTISIG_WRAPPERS.find(w => w.re.test(body));
+  if (multi) return parseMultisigDescriptor(body, multi);
+
+  const wrapper = DESCRIPTOR_WRAPPERS.find(w => w.re.test(body));
+  if (!wrapper) {
+    throw new Error('Descriptor no soportado: usa wpkh, sh(wpkh), pkh, tr, pk o un multisig sh/wsh((sorted)multi(…))');
+  }
+  const inner = body.match(wrapper.re)![1];
+  if (wrapper.type === 'p2tr' && inner.includes(',')) {
+    throw new Error('tr() con árbol de scripts no está soportado aquí: solo Taproot de una clave (BIP86)');
+  }
+  const k = parseKeyExpr(inner);
+  return {
+    source: 'descriptor',
+    prefix: k.version.prefix,
+    mainnet: k.version.mainnet,
+    types: [wrapper.type],
+    typeFixed: true,
+    chains: k.chains.map(c => ({ chain: c.chain, nodes: [c.node], pathPrefix: c.label })),
+    fingerprint: k.fingerprint,
+  };
+}
+
+function parseMultisigDescriptor(body: string, wrapper: { re: RegExp; type: ScriptType }): AuditInput {
+  const [, sortedFlag, inner] = body.match(wrapper.re)!;
+  const [mStr, ...exprs] = inner.split(',');
+  if (!/^\d+$/.test(mStr)) throw new Error('multi(): el primer argumento debe ser el umbral m');
+  const keys = exprs.map(parseKeyExpr);
+  const policy = checkPolicy(Number(mStr), keys.length, sortedFlag === 'sorted');
+  checkSameNetwork(keys.map(k => k.version));
+
+  const nChains = keys[0].chains.length;
+  if (keys.some(k => k.chains.length !== nChains)) {
+    throw new Error('Todas las claves del multisig deben tener la misma forma de ruta (todas /<0;1>/* o todas /0/*)');
   }
 
   return {
     source: 'descriptor',
-    prefix: version.prefix,
-    mainnet: version.mainnet,
+    prefix: keys[0].version.prefix,
+    mainnet: keys[0].version.mainnet,
     types: [wrapper.type],
     typeFixed: true,
-    chains,
-    fingerprint: fp?.toLowerCase(),
+    chains: keys[0].chains.map((c, ci) => ({
+      chain: c.chain,
+      nodes: keys.map(k => k.chains[ci].node),
+      pathPrefix: `${c.label} ×${policy.n}`,
+      multisig: policy,
+    })),
+    multisig: { ...policy, thresholdFixed: true },
+  };
+}
+
+function checkPolicy(m: number, n: number, sorted: boolean): MultisigPolicy {
+  // OP_CHECKMULTISIG admite hasta 20, pero P2SH limita el redeemScript a 520 bytes:
+  // 15 claves comprimidas es el máximo que cabe. Lo usamos para los tres tipos.
+  if (n < 1 || n > 15) throw new Error(`Un multisig admite de 1 a 15 claves (hay ${n})`);
+  if (!Number.isInteger(m) || m < 1 || m > n) throw new Error(`El umbral m debe estar entre 1 y ${n}`);
+  return { m, n, sorted };
+}
+
+function checkSameNetwork(versions: KeyVersion[]) {
+  if (versions.some(v => v.mainnet !== versions[0].mainnet)) {
+    throw new Error('Mezcla de claves de mainnet y de testnet: todas las del multisig deben ser de la misma red');
+  }
+}
+
+/** Umbral por defecto si no se indica: 2-de-3 (el de Electrum 2FA), mayoría en general. */
+export function defaultThreshold(n: number): number {
+  return n <= 2 ? n : Math.floor(n / 2) + 1;
+}
+
+/**
+ * Varias xpubs sueltas = cosignatarios de un multisig, como los enseña Electrum en
+ * "Información de la cartera". Electrum ordena siempre las claves (sortedmulti) y
+ * deriva cada dirección como xpub/0/i (recepción) y xpub/1/i (cambio).
+ */
+function parseMultisigKeys(tokens: string[], threshold?: number): AuditInput {
+  const decoded = tokens.map(decodeExtendedKey);
+  const versions = decoded.map(d => d.version);
+  checkSameNetwork(versions);
+  const pubs = decoded.map(d => compressPublicKey(d.node.publicKey));
+  if (new Set(pubs).size !== pubs.length) throw new Error('Hay una xpub repetida: cada cosignatario debe aparecer una sola vez');
+
+  const policy = checkPolicy(threshold ?? defaultThreshold(tokens.length), tokens.length, true);
+  // Tipos sugeridos: los que admiten TODAS las claves (Ypub/Zpub los fijan)
+  const types = ALL_MULTI.filter(t => versions.every(v => v.multiHint.includes(t)));
+
+  return {
+    source: 'extended-key',
+    prefix: [...new Set(versions.map(v => v.prefix))].join('+'),
+    mainnet: versions[0].mainnet,
+    types: types.length ? types : ALL_MULTI,
+    typeFixed: false,
+    chains: [0, 1].map(c => ({
+      chain: c,
+      nodes: decoded.map(d => deriveChildPublic(d.node, c)),
+      pathPrefix: `…/${c} ×${policy.n}`,
+      multisig: policy,
+    })),
+    multisig: { ...policy, thresholdFixed: false },
   };
 }
 
 /**
- * Interpreta lo que pega el usuario: una extended key pública (xpub/ypub/zpub/
- * tpub/upub/vpub, normalmente de CUENTA, profundidad 3) o un descriptor de una clave.
+ * Interpreta lo que pega el usuario:
+ *  - una extended key pública (xpub/ypub/zpub/tpub/upub/vpub, normalmente de
+ *    CUENTA, profundidad 3);
+ *  - varias, separadas por espacios, comas o saltos de línea: los cosignatarios
+ *    de un multisig (con umbral `threshold`, por defecto 2-de-3 / mayoría);
+ *  - o un descriptor: de una clave, o multisig sh/wsh/sh(wsh) con (sorted)multi.
  */
-export function parseAuditInput(raw: string): AuditInput {
-  const input = raw.trim().replace(/\s+/g, '');
-  if (!input) throw new Error('Pega una xpub/zpub o un descriptor');
-  if (/^[xyztuv]prv/.test(input)) throw new Error(PRIVATE_KEY_ERROR);
-  if (input.includes('(')) return parseDescriptor(input);
+export function parseAuditInput(raw: string, opts: { threshold?: number } = {}): AuditInput {
+  const trimmed = raw.trim();
+  if (!trimmed) throw new Error('Pega una xpub/zpub, varias (multisig) o un descriptor');
+  if (/(^|[^1-9A-HJ-NP-Za-km-z])[xyztuv]prv/i.test(trimmed)) throw new Error(PRIVATE_KEY_ERROR);
+  if (trimmed.includes('(')) return parseDescriptor(trimmed.replace(/\s+/g, ''));
 
-  const { node, version } = decodeExtendedKey(input);
+  const tokens = trimmed.split(/[\s,;]+/).filter(Boolean);
+  if (tokens.length > 1) return parseMultisigKeys(tokens, opts.threshold);
+
+  const { node, version } = decodeExtendedKey(tokens[0]);
+  if (version.hint.length === 0) {
+    throw new Error(`Una ${version.prefix} es la clave de un cosignatario de un multisig: pega TODAS las xpubs de la cartera (una por línea)`);
+  }
   return {
     source: 'extended-key',
     prefix: version.prefix,
     mainnet: version.mainnet,
     types: version.hint,
     typeFixed: false,
-    chains: [0, 1].map(c => ({ chain: c, node: deriveChildPublic(node, c), pathPrefix: `…/${c}` })),
+    chains: [0, 1].map(c => ({ chain: c, nodes: [deriveChildPublic(node, c)], pathPrefix: `…/${c}` })),
   };
 }
 
@@ -222,8 +377,10 @@ export function parseAuditInput(raw: string): AuditInput {
 
 export interface DerivedScript {
   type: ScriptType;
-  publicKey: string;       // pública comprimida derivada (33 bytes hex)
-  exposedKey: string;      // la clave que acabaría en la cadena (en P2TR, la output key Q x-only)
+  publicKey: string;       // pública comprimida derivada (33 bytes hex); en multisig, la primera del script
+  publicKeys?: string[];   // multisig: las n claves en el orden del script
+  exposedKey: string;      // lo que acabaría en la cadena: la clave (en P2TR, la output key Q x-only)
+                           // o, en multisig, el script entero (redeemScript / witnessScript)
   scriptPubKey: string;    // hex
   address: string | null;  // P2PK no tiene formato de dirección
   scripthash: string;      // sha256(scriptPubKey) en orden NATURAL (formato Esplora)
@@ -284,16 +441,69 @@ export function deriveScript(pub: Point, type: ScriptType, mainnet: boolean): De
       exposedKey = bytesToHex(q);
       break;
     }
+    default:
+      throw new Error(`${type} es multisig: usa deriveMultisigScript`);
   }
 
   const scriptPubKey = bytesToHex(spk);
   return { type, publicKey: pubHex, exposedKey, scriptPubKey, address, scripthash: esploraScripthash(scriptPubKey) };
 }
 
+/**
+ * Multisig: `OP_m <P1> … <Pn> OP_n OP_CHECKMULTISIG`. Ese script es el que se
+ * publica al gastar (como redeemScript en P2SH, como witnessScript en P2WSH);
+ * el output solo guarda su hash. Con `sorted` se ordenan las claves (BIP67): así
+ * lo hacen Electrum y `sortedmulti`, y el orden de los cosignatarios da igual.
+ */
+export function deriveMultisigScript(pubs: Point[], policy: MultisigPolicy, type: ScriptType, mainnet: boolean): DerivedScript {
+  let keys = pubs.map(p => hexToBytes(compressPublicKey(p)));
+  if (policy.sorted) keys = sortPubKeysBIP67(keys);
+  const script = createMultisig(policy.m, keys);
+  let spk: Uint8Array;
+  let address: string;
+
+  switch (type) {
+    case 'p2sh-multi': {
+      const h = hash160(script);
+      spk = new Uint8Array([0xa9, 0x14, ...h, 0x87]);
+      address = base58CheckEncode(mainnet ? 0x05 : 0xc4, h).address;
+      break;
+    }
+    case 'p2wsh-multi': {
+      spk = new Uint8Array([0x00, 0x20, ...hexToBytes(sha256(script).hash)]);
+      address = addressP2WSH(script, mainnet);
+      break;
+    }
+    case 'p2sh-p2wsh-multi': {
+      // El redeemScript es un P2WSH (OP_0 <sha256(witnessScript)>); el output, su HASH160
+      const redeem = new Uint8Array([0x00, 0x20, ...hexToBytes(sha256(script).hash)]);
+      const h = hash160(redeem);
+      spk = new Uint8Array([0xa9, 0x14, ...h, 0x87]);
+      address = base58CheckEncode(mainnet ? 0x05 : 0xc4, h).address;
+      break;
+    }
+    default:
+      throw new Error(`${type} no es un tipo multisig`);
+  }
+
+  const publicKeys = keys.map(bytesToHex);
+  const scriptPubKey = bytesToHex(spk);
+  return {
+    type, publicKey: publicKeys[0], publicKeys, exposedKey: bytesToHex(script),
+    scriptPubKey, address, scripthash: esploraScripthash(scriptPubKey),
+  };
+}
+
 /** Deriva la dirección `index` de una cadena para un tipo de script. */
 export function deriveAt(source: ChainSource, index: number, type: ScriptType, mainnet: boolean): DerivedScript & { path: string } {
-  const child = deriveChildPublic(source.node, index);
-  return { ...deriveScript(child.publicKey, type, mainnet), path: `${source.pathPrefix}/${index}` };
+  const path = `${source.pathPrefix.replace(/ ×\d+$/, '')}/${index}`;
+  const pubs = source.nodes.map(n => deriveChildPublic(n, index).publicKey);
+  if (isMultisigType(type)) {
+    if (!source.multisig) throw new Error(`${SCRIPT_INFO[type].label} necesita las xpubs de todos los cosignatarios`);
+    return { ...deriveMultisigScript(pubs, source.multisig, type, mainnet), path };
+  }
+  if (source.multisig) throw new Error(`Con varias claves solo hay direcciones multisig, no ${SCRIPT_INFO[type].label}`);
+  return { ...deriveScript(pubs[0], type, mainnet), path };
 }
 
 // ─── Clasificación ──────────────────────────────────────────
@@ -430,7 +640,16 @@ export function findExposure(txs: TxLike[], d: DerivedScript): ExposureEvidence 
         if (input.prevout?.scriptpubkey !== d.scriptPubKey) return;
         let foundKey = '';
         let field = '';
-        if (d.type === 'p2pkh') {
+        if (d.type === 'p2sh-multi') {
+          // scriptSig: OP_0 <firma>… <redeemScript>  → el último push es el script
+          const pushes = parsePushes(input.scriptsig);
+          foundKey = pushes[pushes.length - 1] ?? '';
+          field = 'scriptSig (redeemScript)';
+        } else if (isMultisigType(d.type)) {
+          // witness: <vacío> <firma>… <witnessScript>  → el último elemento
+          foundKey = input.witness?.[input.witness.length - 1] ?? '';
+          field = 'witness (witnessScript)';
+        } else if (d.type === 'p2pkh') {
           const pushes = parsePushes(input.scriptsig);
           foundKey = pushes[pushes.length - 1] ?? '';
           field = 'scriptSig';

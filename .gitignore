@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Informes del auditor cuántico (direcciones y saldos reales: nunca al repo)
+exposicion-cuantica-*

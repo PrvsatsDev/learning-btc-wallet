@@ -206,8 +206,12 @@ protege mientras tanto es que solo se publique un **hash**. La clave queda expue
 - **al recibir**, en P2PK y P2TR (la *output key* va en la propia dirección);
 - **al gastar**, en P2PKH, P2SH-P2WPKH y P2WPKH (va en el scriptSig o en el witness).
 
-Pegas una xpub/ypub/zpub (o tpub/upub/vpub) o un descriptor de clave única (`wpkh`,
-`sh(wpkh)`, `pkh`, `tr`, `pk`, multipath `/<0;1>/*`). La herramienta deriva las
+Pegas una xpub/ypub/zpub (o tpub/upub/vpub), un descriptor de clave única (`wpkh`,
+`sh(wpkh)`, `pkh`, `tr`, `pk`, multipath `/<0;1>/*`) o un **multisig**: las xpubs de los
+cosignatarios, una por línea, tal como las muestra Electrum en «Información de la
+cartera» (también sus carteras 2FA, que son un 2-de-3), o un descriptor
+`sh`/`wsh`/`sh(wsh)` con `sortedmulti` o `multi`. En un multisig, al gastar se publican
+las n claves a la vez. La herramienta deriva las
 direcciones con gap limit, consulta cada scripthash en un servidor Esplora y clasifica:
 **en peligro** (con saldo y la clave ya publicada), reutilizada, expuesta pero vacía,
 limpia o sin uso. Además, señala la transacción real donde aparece tu clave. Es de solo

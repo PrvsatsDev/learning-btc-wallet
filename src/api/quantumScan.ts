@@ -310,7 +310,7 @@ export function reportToCsv(r: AuditReport): string {
     a.classification.balance,
     a.classification.received,
     a.classification.spent,
-    a.classification.keyOnChain ? a.derived.exposedKey : '',
+    a.classification.keyOnChain ? (a.derived.publicKeys?.join(' ') ?? a.derived.exposedKey) : '',
     a.evidence?.txid ?? '',
     a.evidence ? `${a.evidence.kind} ${a.evidence.index} · ${a.evidence.field}` : '',
     a.evidence ? (a.evidence.matches ? 'sí' : 'NO') : '',

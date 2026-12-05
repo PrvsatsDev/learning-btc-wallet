@@ -2,8 +2,9 @@
  * Quantum Exposure Auditor — ¿qué monedas de MI wallet tienen la clave pública
  * ya a la vista en la blockchain?
  *
- * Inspirado en keyhole (callebtc/keyhole). Pegas una xpub/zpub o un descriptor
- * de una clave (nunca una privada), se derivan las direcciones de cada tipo de
+ * Inspirado en keyhole (callebtc/keyhole). Pegas una xpub/zpub, las xpubs de los
+ * cosignatarios de un multisig (p. ej. una cartera 2FA de Electrum) o un
+ * descriptor (nunca una privada), se derivan las direcciones de cada tipo de
  * script, se consultan por scripthash a un servidor Esplora — idealmente por
  * Tor, desde el lado Rust de Tauri — y cada dirección se clasifica según si su
  * clave pública ya es visible. Cuando lo es, se localiza la tx exacta y se
@@ -15,8 +16,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   parseAuditInput,
+  MULTISIG_SCRIPT_TYPES,
   SCRIPT_INFO,
   SCRIPT_TYPES,
+  SINGLE_SCRIPT_TYPES,
   STATUS_INFO,
   type AuditInput,
   type ExposureStatus,
@@ -75,24 +78,31 @@ export function QuantumAuditor() {
   // ─── Entrada ───
   const [keyText, setKeyText] = useState('');
   const debounced = useDebounced(keyText, 300);
+  // El umbral m va atado al texto, como la selección de tipos: si cambias las
+  // claves (y con ellas n), se vuelve al umbral por defecto.
+  const [thresholdSel, setThresholdSel] = useState<{ for?: string; m?: number }>({});
+  const threshold = thresholdSel.for === debounced ? thresholdSel.m : undefined;
+  const setThreshold = (m: number) => setThresholdSel({ for: debounced, m });
   const parsed = useMemo<{ input?: AuditInput; error?: string }>(() => {
     if (!debounced.trim()) return {};
     try {
-      return { input: parseAuditInput(debounced) };
+      return { input: parseAuditInput(debounced, { threshold }) };
     } catch (e) {
       return { error: (e as Error).message };
     }
-  }, [debounced]);
+  }, [debounced, threshold]);
   const input = parsed.input;
 
   const [testNet, setTestNet] = useState<Network>('testnet4');
   const network: Network | null = input ? (input.mainnet ? 'mainnet' : testNet) : null;
 
-  // La selección de tipos pertenece a la clave para la que se hizo: al cambiar de
-  // clave se vuelve a los tipos sugeridos por su prefijo / descriptor.
-  const [typeSel, setTypeSel] = useState<{ for?: AuditInput; types: ScriptType[] }>({ types: [] });
-  const types = typeSel.for === input ? typeSel.types : input?.types ?? [];
-  const setTypes = (t: ScriptType[]) => setTypeSel({ for: input, types: t });
+  // La selección de tipos pertenece al texto para el que se hizo: al cambiar de
+  // clave se vuelve a los tipos sugeridos por su prefijo / descriptor. (Se ata al
+  // texto y no al objeto parseado para que cambiar el umbral m no la borre.)
+  const [typeSel, setTypeSel] = useState<{ for?: string; types: ScriptType[] }>({ types: [] });
+  const types = typeSel.for === debounced ? typeSel.types : input?.types ?? [];
+  const setTypes = (t: ScriptType[]) => setTypeSel({ for: debounced, types: t });
+  const typeChoices = input?.multisig ? MULTISIG_SCRIPT_TYPES : SINGLE_SCRIPT_TYPES;
   const [gapLimit, setGapLimit] = useState(10);
 
   // ─── Transporte ───
@@ -171,15 +181,15 @@ export function QuantumAuditor() {
 
       {/* ─── Entrada ─── */}
       <section className="qa-panel">
-        <h2>1 · Tu clave pública extendida</h2>
+        <h2>1 · Tu clave pública extendida (o las de tu multisig)</h2>
         <textarea
           className="qa-key"
           value={keyText}
           onChange={e => setKeyText(e.target.value)}
-          placeholder={'zpub… / xpub… / ypub… / tpub…   o un descriptor:\nwpkh([fp/84h/0h/0h]xpub…/<0;1>/*)'}
+          placeholder={'zpub… / xpub… / ypub… / tpub…\nmultisig: una xpub por línea (p. ej. las 3 de una cartera 2FA de Electrum)\no un descriptor: wpkh([fp/84h/0h/0h]xpub…/<0;1>/*) · sh(sortedmulti(2,xpub…/<0;1>/*,…))'}
           spellCheck={false}
           autoComplete="off"
-          rows={3}
+          rows={4}
           aria-label="xpub o descriptor"
         />
         <div className="qa-row">
@@ -192,6 +202,12 @@ export function QuantumAuditor() {
         {input && (
           <div className="qa-parsed">
             <span><span className="qa-k">tipo</span> {input.source === 'descriptor' ? 'descriptor' : input.prefix}</span>
+            {input.multisig && (
+              <span>
+                <span className="qa-k">multisig</span> {input.multisig.m}-de-{input.multisig.n}
+                {input.multisig.sorted ? ' (claves ordenadas, sortedmulti)' : ' (orden del descriptor, multi)'}
+              </span>
+            )}
             <span><span className="qa-k">red</span> {input.mainnet ? 'mainnet' : 'testnet / signet'}</span>
             <span><span className="qa-k">cadenas</span> {input.chains.map(c => c.pathPrefix).join(' · ')}</span>
             {input.fingerprint && <span><span className="qa-k">fingerprint</span> {input.fingerprint}</span>}
@@ -207,16 +223,34 @@ export function QuantumAuditor() {
 
         {input && (
           <>
+            {input.multisig && !input.multisig.thresholdFixed && (
+              <>
+                <h3>Umbral del multisig</h3>
+                <label className="qa-inline">
+                  Firmas necesarias
+                  <input type="number" min={1} max={input.multisig.n} value={input.multisig.m}
+                    onChange={e => setThreshold(Math.max(1, Math.min(input.multisig!.n, Number(e.target.value) || 1)))} />
+                  <span className="qa-note">
+                    de {input.multisig.n}. El umbral forma parte del script: con otro m salen otras direcciones. Las carteras
+                    2FA de Electrum (TrustedCoin) son siempre 2-de-3; en un multisig normal, Electrum lo indica en
+                    «Información de la cartera».
+                  </span>
+                </label>
+              </>
+            )}
+
             <h3>Tipos de script a revisar</h3>
             <p className="qa-note">
               {input.typeFixed
                 ? 'El descriptor fija el tipo de script.'
+                : input.multisig
+                  ? 'Electrum llama «p2sh» al P2SH multisig (también el de las carteras 2FA antiguas), «p2wsh-p2sh» al P2SH-P2WSH y «p2wsh» al P2WSH. Las claves se ordenan como hace Electrum, y cada dirección es xpub/0/i (recepción) o xpub/1/i (cambio) de cada cosignatario.'
                 : input.prefix === 'xpub' || input.prefix === 'tpub'
                   ? 'Una xpub/tpub no dice qué direcciones genera tu wallet (se usa para BIP44, BIP84 y BIP86), así que por defecto se prueban todos.'
                   : `El prefijo ${input.prefix} indica ${SCRIPT_INFO[input.types[0]].label}. Puedes añadir otros: misma clave, otras direcciones.`}
             </p>
             <div className="qa-types">
-              {SCRIPT_TYPES.map(t => (
+              {typeChoices.map(t => (
                 <label key={t} className={`qa-type ${types.includes(t) ? 'on' : ''} ${input.typeFixed ? 'fixed' : ''}`}>
                   <input
                     type="checkbox"
@@ -361,6 +395,12 @@ function Concepts() {
             publicada y las demás que sigan en esa dirección están igual de expuestas que un P2PK.
           </li>
           <li>
+            <strong>Multisig</strong> (P2SH / P2WSH) también esconde sus claves tras un hash, pero al gastar publica el script
+            entero con <em>las n claves</em>, no solo las de quien firma. Las carteras <strong>2FA de Electrum</strong> son un
+            multisig 2-de-3 (dos claves tuyas y una de TrustedCoin): para auditarlas hacen falta las tres xpubs juntas.
+            Cada una por separado da direcciones de una firma que nunca has usado.
+          </li>
+          <li>
             <strong>Ataque en reposo vs. en tránsito.</strong> Este auditor busca lo expuesto <em>en reposo</em> (años a la
             vista). Pero al gastar, <em>cualquier</em> tipo de script difunde la clave por la mempool unos minutos; un atacante
             cuántico muy rápido podría adelantarse con un gasto rival. Contra eso solo protege un cambio de protocolo
@@ -463,7 +503,16 @@ function AddressRows({ a, open, onToggle }: { a: AuditedAddress; open: boolean; 
           <td colSpan={7}>
             <p>{c.reason}</p>
             <dl>
-              <dt>Clave pública derivada</dt><dd><code className="wrap">{a.derived.publicKey}</code></dd>
+              {a.derived.publicKeys ? (
+                <>
+                  <dt>Claves públicas ({a.derived.publicKeys.length}, en el orden del script)</dt>
+                  <dd>{a.derived.publicKeys.map(k => <code key={k} className="wrap">{k}</code>)}</dd>
+                  <dt>{a.type === 'p2sh-multi' ? 'redeemScript' : 'witnessScript'} (lo que se publica al gastar)</dt>
+                  <dd><code className="wrap">{a.derived.exposedKey}</code></dd>
+                </>
+              ) : (
+                <><dt>Clave pública derivada</dt><dd><code className="wrap">{a.derived.publicKey}</code></dd></>
+              )}
               {a.type === 'p2tr' && <><dt>Output key Q (la que se publica)</dt><dd><code className="wrap">{a.derived.exposedKey}</code></dd></>}
               <dt>scriptPubKey</dt><dd><code className="wrap">{a.derived.scriptPubKey}</code></dd>
               {ev && (
@@ -474,11 +523,13 @@ function AddressRows({ a, open, onToggle }: { a: AuditedAddress; open: boolean; 
                     {ev.confirmed ? `bloque ${ev.blockHeight}` : 'en mempool (aún sin confirmar)'} ·{' '}
                     {ev.kind === 'output' ? `output ${ev.index}` : `input ${ev.index}, ${ev.field}`}
                   </dd>
-                  <dt>Clave tal cual aparece en la tx</dt>
+                  <dt>{a.derived.publicKeys ? 'Script tal cual aparece en la tx' : 'Clave tal cual aparece en la tx'}</dt>
                   <dd>
                     <code className="wrap">{ev.foundKey}</code>
                     <span className={ev.matches ? 'ok' : 'bad'}>
-                      {ev.matches ? '✓ coincide byte a byte con la derivada de tu xpub' : '✗ no coincide con la derivada'}
+                      {ev.matches
+                        ? a.derived.publicKeys ? '✓ coincide byte a byte con el derivado de tus xpubs: las n claves quedaron publicadas' : '✓ coincide byte a byte con la derivada de tu xpub'
+                        : '✗ no coincide con la derivada'}
                     </span>
                   </dd>
                 </>
@@ -495,8 +546,8 @@ function AddressRows({ a, open, onToggle }: { a: AuditedAddress; open: boolean; 
               )}
             </dl>
             <button type="button" className="qa-btn qa-btn--ghost"
-              onClick={e => { e.stopPropagation(); void navigator.clipboard.writeText(a.derived.exposedKey); }}>
-              Copiar clave {a.type === 'p2tr' ? 'Q' : 'pública'}
+              onClick={e => { e.stopPropagation(); void navigator.clipboard.writeText(a.derived.publicKeys?.join('\n') ?? a.derived.exposedKey); }}>
+              {a.derived.publicKeys ? 'Copiar las claves públicas' : `Copiar clave ${a.type === 'p2tr' ? 'Q' : 'pública'}`}
             </button>
           </td>
         </tr>

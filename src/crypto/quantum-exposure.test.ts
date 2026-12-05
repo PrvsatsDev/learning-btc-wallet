@@ -11,6 +11,7 @@
 
 import {
   classify,
+  defaultThreshold,
   deriveAt,
   deriveScript,
   esploraScripthash,
@@ -20,7 +21,10 @@ import {
   type TxLike,
   type TxoStats,
 } from './quantum-exposure';
-import { derivePath, masterKeyFromSeed, mnemonicToSeed, serializeXpub } from './hdwallet';
+import { derivePath, deriveChildPublic, masterKeyFromSeed, mnemonicToSeed, serializeXpub } from './hdwallet';
+import { p2wshMultisigAddress } from './descriptor';
+import { compressPublicKey } from './secp256k1';
+import { hexToBytes } from './ecdsa';
 
 let failed = false;
 function check(name: string, cond: boolean, got?: string, want?: string) {
@@ -71,7 +75,7 @@ check('la xpub BIP86 del vector sale de la seed abandon…about', acct86 === cas
 // Pistas de tipo según el prefijo
 check('zpub sugiere solo P2WPKH', parseAuditInput(cases[0].key).types.join() === 'p2wpkh');
 check('ypub sugiere solo P2SH-P2WPKH', parseAuditInput(cases[2].key).types.join() === 'p2sh-p2wpkh');
-check('xpub sugiere los 5 tipos (es ambigua)', parseAuditInput(cases[3].key).types.length === 5);
+check('xpub sola sugiere los 5 tipos de una clave (es ambigua)', parseAuditInput(cases[3].key).types.length === 5);
 
 // ─── Descriptores ───────────────────────────────────────────
 
@@ -100,7 +104,7 @@ check('scripthash del P2PK génesis (orden natural, el que acepta mempool.space)
 
 // Estructura de los scriptPubKey
 const pub = deriveAt(parseAuditInput(cases[0].key).chains[0], 0, 'p2wpkh', true);
-const p2pk = deriveScript(parseAuditInput(cases[0].key).chains[0].node.publicKey, 'p2pk', true);
+const p2pk = deriveScript(parseAuditInput(cases[0].key).chains[0].nodes[0].publicKey, 'p2pk', true);
 check('P2PK = 21 <33 bytes> ac, sin dirección', /^21(02|03)[0-9a-f]{64}ac$/.test(p2pk.scriptPubKey) && p2pk.address === null, p2pk.scriptPubKey);
 check('P2WPKH = 0014 <20 bytes>', /^0014[0-9a-f]{40}$/.test(pub.scriptPubKey), pub.scriptPubKey);
 const tr = deriveAt(parseAuditInput(cases[3].key).chains[0], 0, 'p2tr', true);
@@ -158,6 +162,87 @@ const pkh = deriveAt(parseAuditInput(cases[4].key).chains[0], 0, 'p2pkh', true);
 const evPkh = findExposure([{ txid: 'e'.repeat(64), status: { confirmed: true, block_height: 5 },
   vin: [{ scriptsig: `47${fakeSig}21${pkh.publicKey}`, prevout: { scriptpubkey: pkh.scriptPubKey } }], vout: [] }], pkh);
 check('P2PKH: la clave sale del scriptSig y coincide', evPkh?.field === 'scriptSig' && evPkh.matches === true, JSON.stringify(evPkh));
+
+// ─── 5. Multisig (Electrum, 2FA, descriptores) ──────────────
+
+// Tres cosignatarios de prueba (cuentas distintas de la seed pública abandon…about)
+const cosigners = ["m/48'/0'/0'/0'", "m/48'/0'/1'/0'", "m/48'/0'/2'/0'"].map(p => derivePath(master, p).node);
+const [xA, xB, xC] = cosigners.map(n => serializeXpub(n, true));
+
+const ms = parseAuditInput(`${xA}\n${xB}\n${xC}`);
+check('3 xpubs → multisig 2-de-3 ordenado (lo de Electrum)',
+  ms.multisig?.m === 2 && ms.multisig.n === 3 && ms.multisig.sorted && !ms.multisig.thresholdFixed);
+check('3 xpubs → sugiere los 3 tipos multisig', ms.types.join() === 'p2sh-multi,p2sh-p2wsh-multi,p2wsh-multi', ms.types.join());
+check('umbral por defecto: 2-de-3, 2-de-2, 3-de-5', defaultThreshold(3) === 2 && defaultThreshold(2) === 2 && defaultThreshold(5) === 3);
+
+// P2WSH: cruce con la implementación de la Fase 4 (descriptor.ts), que monta el
+// multisig desde las claves ya derivadas por su cuenta
+const pubsAt = (chain: number, i: number) =>
+  cosigners.map(n => hexToBytes(compressPublicKey(deriveChildPublic(deriveChildPublic(n, chain), i).publicKey)));
+for (const [chain, i] of [[0, 0], [0, 7], [1, 3]]) {
+  const want = p2wshMultisigAddress(pubsAt(chain, i), 2, true).address;
+  const got = deriveAt(ms.chains[chain], i, 'p2wsh-multi', true);
+  check(`P2WSH 2-de-3 …/${chain}/${i} igual que descriptor.ts`, got.address === want, got.address ?? '', want);
+  check(`P2WSH …/${chain}/${i}: la ruta no arrastra el ×3`, got.path === `…/${chain}/${i}`, got.path);
+}
+
+const msP2sh = deriveAt(ms.chains[0], 0, 'p2sh-multi', true);
+const msNested = deriveAt(ms.chains[0], 0, 'p2sh-p2wsh-multi', true);
+const msWsh = deriveAt(ms.chains[0], 0, 'p2wsh-multi', true);
+check('P2SH multisig: dirección 3…, spk a914…87', /^3/.test(msP2sh.address ?? '') && /^a914[0-9a-f]{40}87$/.test(msP2sh.scriptPubKey), msP2sh.address ?? '');
+check('P2SH-P2WSH multisig: dirección 3… distinta de la P2SH', /^3/.test(msNested.address ?? '') && msNested.address !== msP2sh.address);
+check('P2WSH multisig: bc1q de 62 caracteres', /^bc1q[02-9ac-hj-np-z]{58}$/.test(msWsh.address ?? ''), msWsh.address ?? '');
+check('los tres tipos publican el MISMO script (52 <3 claves> 53 ae)',
+  msP2sh.exposedKey === msWsh.exposedKey && msNested.exposedKey === msWsh.exposedKey &&
+  /^52(21(02|03)[0-9a-f]{64}){3}53ae$/.test(msWsh.exposedKey), msWsh.exposedKey);
+check('claves ordenadas (BIP67) dentro del script',
+  msWsh.publicKeys!.join() === [...msWsh.publicKeys!].sort().join() && msWsh.publicKeys!.length === 3);
+
+const shuffled = parseAuditInput(`${xC}, ${xA}, ${xB}`);
+check('sortedmulti: el orden de las xpubs no cambia la dirección',
+  deriveAt(shuffled.chains[0], 0, 'p2sh-multi', true).address === msP2sh.address);
+const ms1of3 = parseAuditInput(`${xA} ${xB} ${xC}`, { threshold: 1 });
+check('cambiar el umbral cambia la dirección', deriveAt(ms1of3.chains[0], 0, 'p2sh-multi', true).address !== msP2sh.address);
+
+// Descriptores multisig
+const dSorted = parseAuditInput(`sh(sortedmulti(2,[73c5da0a/48h/0h/2h/0h]${xC}/<0;1>/*,${xA}/<0;1>/*,${xB}/<0;1>/*))`);
+check('descriptor sh(sortedmulti): tipo y umbral fijados',
+  dSorted.typeFixed && dSorted.types.join() === 'p2sh-multi' && dSorted.multisig?.thresholdFixed === true && dSorted.chains.length === 2);
+check('descriptor sh(sortedmulti) = las 3 xpubs sueltas',
+  deriveAt(dSorted.chains[0], 0, 'p2sh-multi', true).address === msP2sh.address);
+const dWsh = parseAuditInput(`wsh(sortedmulti(2,${xA}/0/*,${xB}/0/*,${xC}/0/*))#abcdefgh`);
+check('descriptor wsh(sortedmulti) /0/*: una cadena, misma dirección',
+  dWsh.chains.length === 1 && deriveAt(dWsh.chains[0], 7, 'p2wsh-multi', true).address === deriveAt(ms.chains[0], 7, 'p2wsh-multi', true).address);
+const dNested = parseAuditInput(`sh(wsh(sortedmulti(2,${xA}/<0;1>/*,${xB}/<0;1>/*,${xC}/<0;1>/*)))`);
+check('descriptor sh(wsh(sortedmulti)) → P2SH-P2WSH',
+  dNested.types.join() === 'p2sh-p2wsh-multi' && deriveAt(dNested.chains[0], 0, 'p2sh-p2wsh-multi', true).address === msNested.address);
+const dUnsorted = parseAuditInput(`wsh(multi(2,${xC}/<0;1>/*,${xA}/<0;1>/*,${xB}/<0;1>/*))`);
+const unsorted = deriveAt(dUnsorted.chains[0], 0, 'p2wsh-multi', true);
+const wantUnsorted = p2wshMultisigAddress([2, 0, 1].map(k => pubsAt(0, 0)[k]), 2, true);
+check('multi() SIN ordenar respeta el orden del descriptor',
+  !dUnsorted.multisig!.sorted && unsorted.exposedKey === `52${[2, 0, 1].map(k => '21' + Array.from(pubsAt(0, 0)[k]).map(b => b.toString(16).padStart(2, '0')).join('')).join('')}53ae`
+  && unsorted.address !== msWsh.address, unsorted.exposedKey, wantUnsorted.witnessScriptHex);
+
+throws('multisig: umbral mayor que n', () => parseAuditInput(`${xA} ${xB} ${xC}`, { threshold: 4 }), 'entre 1 y 3');
+throws('multisig: xpub repetida', () => parseAuditInput(`${xA} ${xB} ${xA}`), 'repetida');
+throws('multisig: una xprv entre las claves', () => parseAuditInput(`${xA}\nxprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi`), 'clave PRIVADA');
+throws('multisig: mezcla mainnet/testnet', () => parseAuditInput(`${xA} ${serializeXpub(cosigners[1], false)}`), 'misma red');
+throws('una clave sola no da direcciones multisig', () => deriveAt(parseAuditInput(xA).chains[0], 0, 'p2sh-multi', true), 'cosignatarios');
+throws('varias claves no dan direcciones de una firma', () => deriveAt(ms.chains[0], 0, 'p2wpkh', true), 'solo hay direcciones multisig');
+
+// Localizar el script en un gasto: P2SH (scriptSig) y P2WSH (witness)
+const redeemLen = (msP2sh.exposedKey.length / 2).toString(16);
+const evMs = findExposure([{ txid: 'f'.repeat(64), status: { confirmed: true, block_height: 7 },
+  vin: [{ scriptsig: `0047${fakeSig}47${fakeSig}4c${redeemLen}${msP2sh.exposedKey}`, prevout: { scriptpubkey: msP2sh.scriptPubKey } }], vout: [] }], msP2sh);
+check('P2SH multisig: el redeemScript sale del scriptSig (PUSHDATA1) y coincide',
+  evMs?.field === 'scriptSig (redeemScript)' && evMs.matches === true, JSON.stringify(evMs));
+const evWsh = findExposure([{ txid: '9'.repeat(64), status: { confirmed: true, block_height: 8 },
+  vin: [{ scriptsig: '', witness: ['', fakeSig, fakeSig, msWsh.exposedKey], prevout: { scriptpubkey: msWsh.scriptPubKey } }], vout: [] }], msWsh);
+check('P2WSH multisig: el witnessScript es el último del witness y coincide',
+  evWsh?.field === 'witness (witnessScript)' && evWsh.matches === true, JSON.stringify(evWsh));
+check('multisig expone al GASTAR: recibida y gastada con saldo → peligro',
+  classify('p2sh-multi', st(2, 9000, 1, 5000, 3), zero).status === 'peligro' &&
+  classify('p2sh-multi', st(1, 5000, 0, 0, 1), zero).status === 'limpia');
 
 if (failed) {
   console.log('\n✗ Hay fallos');

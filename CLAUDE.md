@@ -80,7 +80,9 @@ El objetivo NO es solo construirla — es entender cada concepto mientras la con
 - [x] **Exposición cuántica** (estilo keyhole): xpub/zpub/descriptor → direcciones
   P2WPKH/P2TR/P2SH-P2WPKH/P2PKH/P2PK → consulta por scripthash (Esplora, orden
   NATURAL, no el invertido de Electrum) → clasifica y localiza la clave en la tx
-  real. Solo lectura. Tor por SOCKS5 desde Rust (`src-tauri/src/tor.rs`,
+  real. Multisig P2SH/P2SH-P2WSH/P2WSH: varias xpubs (estilo Electrum,
+  sortedmulti, xpub/0/i y xpub/1/i, umbral por defecto 2-de-3 como 2FA/TrustedCoin)
+  o descriptor sh/wsh((sorted)multi). Solo lectura. Tor por SOCKS5 desde Rust (`src-tauri/src/tor.rs`,
   `socks5h`, aislamiento de circuito por dirección). Tests:
   `quantum-exposure.test.ts`, `quantumScan.test.ts`. Rust compilado y
   probado contra Tor real (aislamiento por circuito y .onion de mempool.space OK)
