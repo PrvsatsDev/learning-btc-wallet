@@ -22,6 +22,7 @@ import { TimelockExplorer } from './components/TimelockExplorer';
 import { Bip32TreeExplorer } from './components/Bip32TreeExplorer';
 import { TxFlowExplorer } from './components/TxFlowExplorer';
 import { UtxoTimelineExplorer } from './components/UtxoTimelineExplorer';
+import { QuantumAuditor } from './components/QuantumAuditor';
 import { BipReference } from './components/BipReference';
 import { DisclaimerBanner } from './components/DisclaimerBanner';
 import './App.css';
@@ -31,6 +32,7 @@ type LessonId =
   | 'ecdsa' | 'schnorr' | 'utxo' | 'transaction' | 'scripts' | 'hdwallet'
   | 'wallet-setup' | 'balance' | 'tx-builder' | 'entropy-audit'
   | 'multisig-guide' | 'multisig-explorer' | 'psbt-explorer' | 'taproot-multisig' | 'musig2' | 'timelock' | 'bip32-tree' | 'tx-flow' | 'utxo-timeline'
+  | 'quantum-audit'
   | 'bip-reference';
 
 interface Phase {
@@ -85,6 +87,13 @@ const phases: Phase[] = [
       { id: 'bip32-tree', label: 'Árbol BIP32', component: Bip32TreeExplorer },
       { id: 'tx-flow', label: 'Vista de transacción', component: TxFlowExplorer },
       { id: 'utxo-timeline', label: 'Timeline de UTXOs', component: UtxoTimelineExplorer },
+    ],
+  },
+  {
+    id: 'audits',
+    label: 'Auditorías',
+    lessons: [
+      { id: 'quantum-audit', label: 'Exposición cuántica', component: QuantumAuditor },
     ],
   },
   {
