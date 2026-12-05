@@ -21,8 +21,9 @@ import { ripemd160Hex } from './ripemd160';
 import { hmacSha512, bytesToHex, bigintToBytes, bytesToBigint } from './hmac';
 import { N, getPublicKey, compressPublicKey, decompressPublicKey, pointAdd, type Point } from './secp256k1';
 import { BIP39_WORDLIST } from './bip39-wordlist';
-import { addressP2WPKH, addressP2TR } from './script';
-import { base58Encode, base58Decode } from './base58';
+import { addressP2WPKH } from './script';
+import { base58Encode, base58Decode, base58CheckEncode } from './base58';
+import { p2trAddress } from './taproot';
 
 // ─── Tipos ──────────────────────────────────────────────────
 
@@ -366,9 +367,19 @@ export function getDerivationPath(
 /**
  * Genera la dirección correcta según el purpose.
  *
- * El parámetro `mainnet` sólo cambia el HRP del bech32 (bc vs tb) — la clave
+ * El parámetro `mainnet` cambia el prefijo (1… / m-n…, bc / tb) — la clave
  * derivada es la misma. Para consultar UTXOs reales en testnet4/signet hace
  * falta usar `mainnet=false` o la API de mempool.space devuelve 400.
+ *
+ *   44 → P2PKH: Base58Check(0x00 | HASH160(P))            → 1…
+ *   84 → P2WPKH: bech32 v0 con HASH160(P)                  → bc1q…
+ *   86 → P2TR (BIP86): bech32m v1 con la OUTPUT KEY
+ *        Q = P + taggedHash("TapTweak", P.x)·G             → bc1p…
+ *
+ * Ojo con BIP86: la dirección NO lleva la clave interna P sino Q (con el tweak
+ * aunque no haya árbol de scripts). Poner P directamente daría una dirección
+ * que ninguna wallet reconoce, y cuyos fondos no se podrían gastar por key-path
+ * firmando con la clave sin ajustar.
  */
 export function getAddress(node: HDNode, purpose: 44 | 84 | 86, mainnet = true): string {
   const pubKeyHex = compressPublicKey(node.publicKey);
@@ -377,15 +388,11 @@ export function getAddress(node: HDNode, purpose: 44 | 84 | 86, mainnet = true):
 
   switch (purpose) {
     case 44:
-      // P2PKH — devolvemos el hash con prefijo (necesitaría Base58Check para dirección real)
-      return '1...' + pubKeyHash.slice(0, 8) + '(P2PKH)';
+      return base58CheckEncode(mainnet ? 0x00 : 0x6f, pubKeyHashBytes).address;
     case 84:
       return addressP2WPKH(pubKeyHashBytes, mainnet);
-    case 86: {
-      // Taproot: x-only pubkey (sin tweak por simplicidad educativa)
-      const xOnly = hexToBytes(node.publicKey!.x.toString(16).padStart(64, '0'));
-      return addressP2TR(xOnly, mainnet);
-    }
+    case 86:
+      return p2trAddress(node.publicKey!.x, mainnet);
     default:
       return '?';
   }

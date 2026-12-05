@@ -17,6 +17,7 @@
 
 import { sha256 } from './sha256';
 import { ripemd160Hex } from './ripemd160';
+import { base58CheckEncode } from './base58';
 
 // ─── Opcodes ────────────────────────────────────────────────
 
@@ -728,10 +729,8 @@ export function bech32Decode(address: string): { hrp: string; version: number; p
 
 /** Genera una dirección P2PKH (1xxx) desde un hash160 de clave pública */
 export function addressP2PKH(pubKeyHash: Uint8Array, mainnet = true): string {
-  // Este import circular se evita porque base58 solo exporta funciones puras
-  // En la práctica, para P2PKH usamos Base58Check (implementada en base58.ts)
-  // Aquí devolvemos el scriptPubKey y el hash para referencia
-  return (mainnet ? '00' : '6f') + bytesToHex(pubKeyHash);
+  // Base58Check(versión ‖ hash160): 0x00 en mainnet (1…), 0x6f en testnet (m/n…)
+  return base58CheckEncode(mainnet ? 0x00 : 0x6f, pubKeyHash).address;
 }
 
 /** Genera una dirección P2WPKH (bc1qxxx) desde un hash160 */
