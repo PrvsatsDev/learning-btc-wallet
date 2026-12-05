@@ -175,6 +175,7 @@ function App() {
           <ActiveComponent />
 
           <footer className="app-footer">
+            <span className="app-footer-mark" aria-hidden="true">₿</span>
             <span>Proyecto educativo de código abierto (MIT) ·</span>
             <a
               href="https://github.com/PrvsatsDev/learning-btc-wallet"

@@ -178,6 +178,11 @@
   text-align: center;
 }
 
+.app-footer-mark {
+  color: #f7931a;
+  font-weight: 700;
+}
+
 .app-footer a {
   color: #60a5fa;
   text-decoration: underline;
