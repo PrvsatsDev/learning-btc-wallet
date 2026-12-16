@@ -223,6 +223,50 @@ En la app de escritorio puede salir por **Tor** (`socks5h`, sin fugas de DNS), c
 `.onion` de mempool.space y un circuito distinto por dirección para que el servidor no
 pueda relacionarlas. En el navegador solo hay conexión directa.
 
+##### Cómo auditar tus direcciones (recomendado: en local, con tu nodo)
+
+La web publicada sirve para probar con la zpub de ejemplo. Con **tus** xpubs es mejor
+clonar el repo y ejecutarlo en local: ejecutas un código que puedes revisar, y una página
+HTTPS no puede consultar un nodo de tu red por `http://` (el navegador lo bloquea como
+contenido mixto).
+
+```bash
+git clone https://github.com/PrvsatsDev/learning-btc-wallet.git && cd learning-btc-wallet
+npm ci && npm run dev     # abre http://localhost:5173 → Auditorías → Exposición cuántica
+```
+
+Pega tu xpub, elige servidor **Propio** con la URL de la API de tu Mempool y transporte
+**Directo**. La URL depende de tu nodo (host y puerto de tu Mempool), por ejemplo
+`http://mi-nodo.local:<puerto>/api`: lo importante es que termine en `/api`.
+
+De más a menos privado:
+
+| Servidor | Transporte | Qué ve el servidor |
+|---|---|---|
+| Tu nodo (Mempool o Esplora) en casa | Directo | Nada que no sepas: el servidor eres tú |
+| Tu nodo, desde fuera de casa, por su `.onion` | Tor (escritorio) | Igual, sin abrir puertos |
+| `.onion` de mempool.space | Tor (escritorio) | Todas las direcciones juntas, pero no tu IP |
+| ⛔ mempool.space — **desaconsejado** | Directo | **Tu IP junto a todas las direcciones de tu wallet** |
+
+La última opción solo tiene sentido con la zpub de ejemplo o con wallets de prueba: con
+una wallet real, le entregas a un tercero el mapa completo de tus monedas y quién eres.
+
+Errores típicos con nodo propio:
+
+- **Sin `/api`**: Mempool sirve la web en la raíz y responde con HTML en vez de JSON. La
+  app lo detecta y te propone la URL buena. (Un Esplora "puro", como el electrs de
+  Blockstream, sí sirve la API en la raíz.)
+- **Tor con una dirección local** (`.local`, `192.168.x.x`…): la petición sale por un
+  nodo de salida en otro país, que no ve tu red. Usa Directo o el `.onion` de tu nodo.
+- **Apuntar a Electrs**: Electrs (romanz) solo habla el protocolo Electrum (puerto 50001)
+  y no tiene API HTTP. La API REST la da Mempool, que por dentro consulta a Electrs.
+
+Qué sale de tu equipo: **la xpub nunca**. Las direcciones se derivan en local y al
+servidor solo le llegan scripthashes (SHA-256 de cada script). Compruébalo en las
+DevTools → Network: solo debe haber peticiones a tu nodo, y ninguna hasta que pulsas
+«Auditar». La conexión a tu nodo va por HTTP en claro dentro de tu LAN, así que alguien
+que escuche tu red local vería esas consultas.
+
 Archivos: `src/crypto/quantum-exposure.ts`, `src/api/quantumScan.ts`,
 `src/components/QuantumAuditor.tsx`, `src-tauri/src/tor.rs`.
 
