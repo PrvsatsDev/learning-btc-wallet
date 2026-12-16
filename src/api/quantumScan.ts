@@ -52,6 +52,59 @@ export function defaultServer(network: Network, onion: boolean): string {
   return (onion ? MEMPOOL_ONION : 'https://mempool.space') + NET_PATH[network];
 }
 
+// ─── Servidor propio: comprobaciones de la URL ──────────────
+
+/**
+ * ¿Le falta `/api` a la URL? Mempool (también el de Umbrel, Start9…) sirve la
+ * web en `/` y la API REST en `/api`. Si apuntas a la raíz, cada petición
+ * devuelve la página HTML de Mempool en vez de JSON.
+ *
+ * No lo añadimos a ciegas: un Esplora "puro" (el electrs de Blockstream, puerto
+ * 3000) sirve la API en la raíz, sin `/api`. Por eso solo avisamos cuando la URL
+ * no tiene ruta (o es `/testnet4`, `/signet`), y el usuario decide.
+ */
+export function missingApiSuffix(raw: string): string | null {
+  let u: URL;
+  try { u = new URL(raw.trim()); } catch { return null; }
+  const path = u.pathname.replace(/\/+$/, '');
+  if (path === '' || path === '/testnet4' || path === '/signet') {
+    return `${u.origin}${path}/api`;
+  }
+  return null;
+}
+
+/**
+ * ¿El servidor está en tu red local? Tor no puede llegar ahí: la petición sale
+ * por un nodo de salida en otro país, que no ve tu LAN (y los exits rechazan las
+ * IPs privadas). Los nombres `.local` (mDNS) tampoco los resuelve Tor.
+ */
+export function isLocalNetworkHost(raw: string): boolean {
+  let host: string;
+  try { host = new URL(raw.trim()).hostname.toLowerCase(); } catch { return false; }
+  host = host.replace(/^\[|\]$/g, '');                     // IPv6 entre corchetes
+  if (host.endsWith('.onion')) return false;
+  if (host === 'localhost' || host.endsWith('.localhost')) return true;
+  if (/\.(local|lan|home|internal|home\.arpa)$/.test(host)) return true;
+  if (!host.includes('.') && !host.includes(':')) return true; // "umbrel", "nodo"…: nombre de la LAN
+
+  const v4 = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 10 || a === 127 || (a === 192 && b === 168) ||
+      (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) ||
+      (a === 100 && b >= 64 && b <= 127);                   // CGNAT (Tailscale)
+  }
+  if (host.includes(':')) {
+    return host === '::1' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host);
+  }
+  return false;
+}
+
+/** La respuesta parece una página web y no JSON. */
+function looksLikeHtml(body: string): boolean {
+  return /^\s*</.test(body);
+}
+
 // ─── Transportes ────────────────────────────────────────────
 
 export interface HttpResult { status: number; body: string }
@@ -209,7 +262,21 @@ export async function runQuantumAudit(
       if (opts.signal?.aborted) throw new DOMException('Escaneo cancelado', 'AbortError');
       requests++;
       const r = await run(() => transport.get(server + path, isolationKey));
-      if (r.status === 200) return JSON.parse(r.body) as T;
+      if (r.status === 200 || (r.status === 404 && looksLikeHtml(r.body))) {
+        // Un 200 con HTML (o el 404 en HTML de una web) = no es la API REST.
+        if (looksLikeHtml(r.body)) {
+          const hint = missingApiSuffix(server);
+          throw new Error(
+            `${server} devolvió una página web (HTML), no la API. ` +
+            (hint ? `¿Falta /api? Prueba con ${hint}` : 'Comprueba que la URL apunta a la API REST (Esplora/Mempool).'),
+          );
+        }
+        try {
+          return JSON.parse(r.body) as T;
+        } catch {
+          throw new Error(`${server}${path} no devolvió JSON válido: ${r.body.slice(0, 120)}`);
+        }
+      }
       // 429 = rate limit; 5xx = servidor saturado; 0 = fallo de red / CORS.
       // Backoff exponencial: 2, 4, 8, 16, 32, 60 s (~2 min antes de rendirse)
       if ((r.status === 429 || r.status === 0 || r.status >= 500) && attempt < MAX_RETRIES) {

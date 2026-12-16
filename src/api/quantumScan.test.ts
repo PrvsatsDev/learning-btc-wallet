@@ -11,7 +11,7 @@
  *   npx rolldown src/api/quantumScan.test.ts --format esm -o /tmp/t.mjs && node /tmp/t.mjs
  */
 
-import { runQuantumAudit, reportToCsv, reportToJson, type Transport } from './quantumScan';
+import { isLocalNetworkHost, missingApiSuffix, runQuantumAudit, reportToCsv, reportToJson, type Transport } from './quantumScan';
 import { deriveAt, parseAuditInput, type TxLike, type TxoStats } from '../crypto/quantum-exposure';
 
 let failed = false;
@@ -104,6 +104,34 @@ const ctrl = new AbortController();
 ctrl.abort();
 const cancelled = await runQuantumAudit(input, 'mainnet', mock, { server: 'x', types: ['p2wpkh'], gapLimit: 3, signal: ctrl.signal });
 check('cancelado: devuelve informe parcial marcado', cancelled.aborted && cancelled.scanned === 0);
+
+// ─── Servidor propio ───
+check('sin /api en la raíz → sugiere /api',
+  missingApiSuffix('http://umbrel.local:3006') === 'http://umbrel.local:3006/api' &&
+  missingApiSuffix('http://umbrel.local:3006/') === 'http://umbrel.local:3006/api');
+check('raíz de signet/testnet4 → sugiere …/api', missingApiSuffix('http://nodo:3006/signet') === 'http://nodo:3006/signet/api');
+check('con /api o con otra ruta → no sugiere nada',
+  missingApiSuffix('http://umbrel.local:3006/api') === null && missingApiSuffix('https://x.org/esplora') === null &&
+  missingApiSuffix('no es url') === null);
+
+for (const h of ['http://umbrel.local:3006/api', 'http://192.168.1.50/api', 'http://10.0.0.2', 'http://172.20.1.1',
+  'http://localhost:3006', 'http://127.0.0.1', 'http://umbrel:3006', 'http://[::1]:3006', 'http://[fd00::1]', 'http://100.101.1.2'])
+  check(`red local: ${h}`, isLocalNetworkHost(h));
+for (const h of ['https://mempool.space/api', 'http://mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6mlo2r6ad.onion/api',
+  'http://172.32.0.1', 'http://8.8.8.8', 'no es url'])
+  check(`no local: ${h}`, !isLocalNetworkHost(h));
+
+const htmlMock: Transport = {
+  kind: 'direct', label: 'html',
+  async get() { return { status: 200, body: '<!DOCTYPE html><html><body>mempool</body></html>' }; },
+};
+try {
+  await runQuantumAudit(input, 'mainnet', htmlMock, { server: 'http://umbrel.local:3006', types: ['p2wpkh'], gapLimit: 1 });
+  check('HTML en vez de JSON → error claro', false, 'no lanzó');
+} catch (e) {
+  const msg = (e as Error).message;
+  check('HTML en vez de JSON → error que sugiere /api', msg.includes('HTML') && msg.includes('http://umbrel.local:3006/api'), msg);
+}
 
 if (failed) {
   console.log('\n✗ Hay fallos');

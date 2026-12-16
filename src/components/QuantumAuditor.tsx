@@ -29,6 +29,8 @@ import {
   checkTor,
   defaultServer,
   directTransport,
+  isLocalNetworkHost,
+  missingApiSuffix,
   reportToCsv,
   reportToJson,
   runQuantumAudit,
@@ -118,6 +120,9 @@ export function QuantumAuditor() {
   const server = network
     ? effectiveServerMode === 'custom' ? customServer.trim() : defaultServer(network, effectiveServerMode === 'onion')
     : '';
+  // Avisos para servidor propio: URL sin /api, y Tor apuntando a tu red local
+  const apiHint = effectiveServerMode === 'custom' ? missingApiSuffix(server) : null;
+  const torToLan = mode === 'tor' && effectiveServerMode === 'custom' && isLocalNetworkHost(server);
 
   // ─── Escaneo ───
   const [progress, setProgress] = useState<ScanProgress | null>(null);
@@ -329,6 +334,32 @@ export function QuantumAuditor() {
           )}
           {server && effectiveServerMode !== 'custom' && <code className="qa-server-url">{server}</code>}
         </div>
+
+        {apiHint && (
+          <div className="qa-status qa-status--warn qa-row">
+            <span>
+              ¿Falta <code>/api</code>? Mempool (Umbrel, Start9…) sirve la web en la raíz y la API en <code>/api</code>:
+              sin él, cada consulta devuelve la página HTML. (Un Esplora «puro», como el electrs de Blockstream, sí
+              va en la raíz.)
+            </span>
+            <button type="button" className="qa-btn qa-btn--ghost" onClick={() => setCustomServer(apiHint)}>
+              Usar {apiHint}
+            </button>
+          </div>
+        )}
+
+        {torToLan && (
+          <div className="qa-status qa-status--warn qa-row">
+            <span>
+              Ese servidor está en tu red local, y Tor no llega ahí: la petición sale por un nodo de salida en otro país,
+              que no ve tu LAN ni resuelve nombres <code>.local</code>. Con tu propio nodo no hay nadie de quien
+              esconderse, así que lo normal es <strong>Directo</strong>. Si quieres Tor, usa el <code>.onion</code> de tu nodo.
+            </span>
+            <button type="button" className="qa-btn qa-btn--ghost" onClick={() => setMode('direct')}>
+              Cambiar a Directo
+            </button>
+          </div>
+        )}
 
         {needsAck && (
           <label className="qa-check qa-check--warn">
