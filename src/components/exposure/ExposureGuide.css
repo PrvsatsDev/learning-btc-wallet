@@ -742,15 +742,25 @@
   grid-template-columns: minmax(0, 1fr) 1.6rem minmax(0, 1fr) 3rem minmax(0, 1.2fr) 2.6rem minmax(0, 1.2fr);
   grid-template-areas:
     "seed a1 mast a2 xprv g1 xpub"
-    ".    .  .    .  d1   .  d2"
-    ".    .  .    .  kids kids kids";
+    ".    .  more more d1   .  d2"
+    ".    .  more more kids kids kids";
   align-items: center;
   gap: 0.3rem 0.2rem;
 }
 .ax-sum-seed { grid-area: seed; } .ax-sum-a1 { grid-area: a1; } .ax-sum-mast { grid-area: mast; }
 .ax-sum-a2 { grid-area: a2; } .ax-sum-xprv { grid-area: xprv; } .ax-sum-g1 { grid-area: g1; }
 .ax-sum-xpub { grid-area: xpub; } .ax-sum-d1 { grid-area: d1; } .ax-sum-d2 { grid-area: d2; }
-.ax-sum-kids { grid-area: kids; display: flex; flex-direction: column; gap: 0.6rem; }
+.ax-sum-kids { grid-area: kids; display: flex; flex-direction: column; gap: 0.9rem; }
+.ax-sum-kid + .ax-sum-kid { border-top: 1px dashed #334155; padding-top: 0.9rem; }
+
+/* Otra cuenta (fantasma) + puntos suspensivos */
+.ax-sum-more { grid-area: more; display: flex; flex-direction: column; align-items: center; align-self: start; padding-right: 1rem; }
+.ax-sum-more .ax-mini { width: 100%; max-width: 13rem; }
+.ax-sum-more-arrow { display: flex; flex-direction: column; align-items: center; color: #64748b; font-size: 0.9rem; line-height: 1.1; }
+.ax-mini--ghost { border-style: dashed; border-left-style: solid; border-left-color: #f8717166; opacity: 0.6; }
+.ax-sum-dots { color: #64748b; font-size: 1.3rem; line-height: 1; text-align: center; font-weight: 700; }
+.ax-sum-kid--more { border-top: none !important; padding-top: 0 !important; margin-top: -0.4rem; }
+.ax-sum-more-note { grid-column: 1 / -1; text-align: center; }
 
 /* Cada hija en su fila: privada | ×G | pública ↓ dirección (hueco bajo la privada a propósito) */
 .ax-sum-kid {
@@ -801,12 +811,13 @@
     grid-template-columns: minmax(0, 1fr) 2.2rem minmax(0, 1fr);
     grid-template-areas:
       "seed  a1 mast"
-      "a2    a2 a2"
+      "a2    a2 more"
       "xprv  g1 xpub"
       "d1    .  d2"
       "kids  kids kids";
   }
   .ax-sum-kid { grid-template-columns: minmax(0, 1fr) 2.2rem minmax(0, 1fr); }
+  .ax-sum-more { padding-right: 0; }
   .ax-sum-h { display: none; }
   .ax-sum-v { display: inline; }
 }

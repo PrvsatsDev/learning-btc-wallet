@@ -273,8 +273,17 @@ export function ExposureKeys() {
             <span className="ax-mini-sub ax-mono">m</span>
           </div>
           <div className="ax-sum-a2 ax-sum-arrow">
-            <span className="ax-sum-h">→</span><span className="ax-sum-v">↓</span>
+            <span className="ax-sum-h">→</span><span className="ax-sum-v">↙</span>
             <span className="ax-sum-note">84'/0'/0'</span>
+          </div>
+          <div className="ax-sum-more">
+            <span className="ax-sum-more-arrow">↓<span className="ax-sum-note">84'/0'/1'</span></span>
+            <div className="ax-mini ax-mini--ghost">
+              <span className="ax-mini-title">xprv de la cuenta 1</span>
+              <span className="ax-mini-sub">otra rama del mismo árbol</span>
+            </div>
+            <span className="ax-sum-dots">⋮</span>
+            <span className="ax-sum-note">más cuentas: 2', 3'…</span>
           </div>
           <div className="ax-sum-xprv ax-mini ax-mini--secret">
             <span className="ax-mini-title">xprv de la cuenta</span>
@@ -308,6 +317,12 @@ export function ExposureKeys() {
                 </div>
               </div>
             ))}
+            <div className="ax-sum-kid ax-sum-kid--more">
+              <span className="ax-sum-dots">⋮</span>
+              <span />
+              <span className="ax-sum-dots">⋮</span>
+              <span className="ax-sum-note ax-sum-more-note">/{branch}/3, /{branch}/4, … sin fin</span>
+            </div>
           </div>
         </div>
         <p className="ax-text" style={{ fontSize: '0.84rem', marginTop: '0.85rem', color: '#94a3b8' }}>
