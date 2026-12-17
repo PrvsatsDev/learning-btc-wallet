@@ -186,24 +186,48 @@ export function ExposureLifecycle() {
       <Section label="¿Y qué significa 'expuesta'?" title="Dos capas de protección, y una de ellas se cae">
         <p>
           Una moneda en una dirección sin estrenar está protegida por <strong>dos</strong> cosas: hay que
-          adivinar qué pública tiene ese hash (imposible, HASH160 no se invierte) <em>y</em> además
-          sacar la privada de esa pública (imposible hoy: logaritmo discreto en secp256k1).
+          adivinar qué pública tiene ese hash (inviable: HASH160 no se invierte) <em>y</em> además
+          sacar la privada de esa pública (el logaritmo discreto en secp256k1).
         </p>
         <p>
-          Cuando la pública se publica, la primera capa desaparece. Con ordenadores de hoy da
-          igual: ECDSA aguanta sola. Pero un ordenador cuántico suficientemente grande podría
-          resolver el logaritmo discreto (algoritmo de Shor) y gastar las monedas expuestas.
-          Las que siguen detrás de un hash solo serían atacables en el rato en que tu
-          transacción espera en el mempool.
+          Cuando la pública se publica, la primera capa desaparece y solo queda la segunda.
+          Durante años eso daba igual: se consideraba que el logaritmo discreto solo caería ante
+          un ordenador cuántico suficientemente grande (algoritmo de Shor). Desde diciembre de
+          2026 esa certeza ya no existe (ver abajo), y la capa del hash vuelve a importar también
+          frente a ataques clásicos. Las monedas que siguen detrás de un hash solo serían
+          atacables en el rato en que tu transacción espera en el mempool.
         </p>
-        <div className="ax-callout ax-callout--info">
-          <strong>Hoy, el motivo principal para no reutilizar es la privacidad.</strong> Cada
-          cobro en la misma dirección le dice al mundo que todo ese dinero es de la misma persona,
-          y cuánto tienes. Lo cuántico es un motivo más, a largo plazo.
+        <div className="ax-callout ax-callout--amber">
+          <strong>Actualización (diciembre de 2026).</strong> Hasta ahora, romper ECDSA en
+          secp256k1 con un ordenador clásico costaba unas 2¹²⁸ operaciones (Pollard rho): inviable.
+          A principios de diciembre de 2026, la NSA, Anthropic, OpenAI y otras empresas
+          comunicaron que la IA ha encontrado debilidades matemáticas en parte de la criptografía
+          actual, <strong>sin publicar los detalles</strong>. La NSA pidió abandonar las curvas
+          elípticas salvo P-384 y P-521, y varios criptógrafos lo leen como un posible
+          debilitamiento de las curvas de 256 bits. Ninguna fuente oficial nombra secp256k1 y
+          <strong> no hay ningún ataque público</strong> contra ella, pero ya no se puede dar por
+          hecho que la única amenaza sea la cuántica.
         </div>
         <Tech>
-          "Expuesta" aquí significa que la clave pública es conocida, no que la moneda corra
-          peligro hoy. Romper ECDSA con un ordenador clásico sigue siendo inviable (≈2¹²⁸ operaciones).
+          Una hipótesis que circula (no confirmada): un ataque clásico de "raíz cúbica", que
+          rebajaría el coste de 2^(n/2) a unas 2^(n/3) operaciones. Para una curva de 256 bits
+          serían ≈2⁸⁵ (caro, pero al alcance de un actor con muchos recursos, y por clave); para
+          P-384, ≈2¹²⁸, justo el nivel que antes tenía P-256. Eso cuadraría con que la NSA salve
+          P-384, y de ahí su popularidad. La idea viene de antes: Koblitz y Menezes ya se
+          preguntaban en 2015 si la NSA tendría algo así, y Bernstein y Lange (2013) describieron
+          un ataque de raíz cúbica que necesita una precomputación enorme. El preprint de
+          Tsinghua de mediados de diciembre (L[1/2], hecho con IA) es otro resultado: a 256 bits
+          no mejora las 2¹²⁸.
+        </Tech>
+        <div className="ax-callout ax-callout--info">
+          <strong>Antes, el motivo principal para no reutilizar era la privacidad.</strong> Cada
+          cobro en la misma dirección le dice al mundo que todo ese dinero es de la misma persona,
+          y cuánto tienes. Ahora hay además un motivo de seguridad que podría no ser solo a largo
+          plazo: mantener la pública oculta tras el hash el máximo tiempo posible.
+        </div>
+        <Tech>
+          "Expuesta" aquí significa que la clave pública es conocida, no que alguien vaya a gastar
+          esa moneda mañana. Cuánto riesgo supone depende de lo que finalmente se publique.
         </Tech>
       </Section>
 

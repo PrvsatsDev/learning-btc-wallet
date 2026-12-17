@@ -146,7 +146,7 @@ export function ExposureCompare() {
             <h3>⏳ La ventana del mempool</h3>
             <p>
               Incluso sin reutilizar, la pública se ve desde que emites la tx hasta que se confirma.
-              Un atacante cuántico muy rápido podría intentar gastar antes que tú. No reutilizar
+              Un atacante capaz de romper la clave en minutos (hoy, solo un hipotético ordenador cuántico) podría intentar gastar antes que tú. No reutilizar
               reduce el riesgo a esos minutos; no lo elimina.
             </p>
           </div>
@@ -156,6 +156,8 @@ export function ExposureCompare() {
               Se debatió al activarlo. El argumento: con tanta reutilización, tantas xpubs en
               servidores y la ventana del mempool, la protección del hash ya era parcial, y una
               futura migración post-cuántica tendrá que resolver el problema para todos los tipos.
+              Con las sospechas de diciembre de 2026 sobre las curvas de 256 bits, el debate ha
+              vuelto: si llegara un ataque clásico, en P2TR no habría capa de hash que lo frenase.
             </p>
           </div>
         </div>

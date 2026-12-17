@@ -10,7 +10,7 @@ import { GuideHeader, GuideFooter, Section, Tech, Takeaways } from './shared';
 import { demoContext, short } from './guide';
 
 const SCENARIOS: { id: LeakScenario; title: string; desc: string }[] = [
-  { id: 'child-key', title: 'Una privada hija', desc: 'Malware que roba una clave, o un ordenador cuántico que rompe una pública expuesta.' },
+  { id: 'child-key', title: 'Una privada hija', desc: 'Malware que roba una clave, o alguien que rompe una pública expuesta (cuántico o un ataque clásico nuevo).' },
   { id: 'xpub', title: 'Tu xpub', desc: 'La pegaste en un servidor, en un explorador o en una wallet de terceros.' },
   { id: 'xpub-child', title: 'xpub + una privada hija', desc: 'Las dos cosas a la vez, aunque sean de sitios distintos.' },
   { id: 'seed', title: 'La semilla', desc: 'Foto de las palabras, phishing, entropía débil…' },
@@ -24,8 +24,8 @@ function explain(s: LeakScenario, a: Attacker) {
       return <>Cae <strong>solo esa dirección</strong>. Con una privada hija no se puede calcular ni la de al lado ni la de arriba: el HMAC de la derivación no se puede "deshacer" sin el chain code del padre.</>;
     case 'xpub':
       return a === 'classic'
-        ? <>Con un ordenador normal <strong>no pueden gastar nada</strong>, pero ven <strong>todas</strong> tus direcciones de esa cuenta, pasadas y futuras: saldo, historial y a quién pagas. Es una fuga de privacidad, no de fondos.</>
-        : <>La xpub <em>es una clave pública</em>. Quien pueda resolver el logaritmo discreto (un ordenador cuántico suficientemente grande) saca la privada de la cuenta y, con ella, <strong>todas</strong> las hijas, aunque nunca hayas gastado ni reutilizado nada. Las demás cuentas se salvan gracias a la frontera hardened.</>;
+        ? <>Con los ataques clásicos conocidos públicamente <strong>no pueden gastar nada</strong>, pero ven <strong>todas</strong> tus direcciones de esa cuenta, pasadas y futuras: saldo, historial y a quién pagas. Es una fuga de privacidad, no de fondos… salvo que las sospechas de diciembre de 2026 sobre las curvas de 256 bits se confirmen: entonces se parecería al caso de la derecha.</>
+        : <>La xpub <em>es una clave pública</em>. Quien pueda resolver el logaritmo discreto (un ordenador cuántico suficientemente grande, o un ataque clásico nuevo si se confirman las sospechas de 2026) saca la privada de la cuenta y, con ella, <strong>todas</strong> las hijas, aunque nunca hayas gastado ni reutilizado nada. Las demás cuentas se salvan gracias a la frontera hardened.</>;
     case 'xpub-child':
       return <>Esta es la sorpresa: <strong>cae toda la cuenta</strong>, con un ordenador normal. La xpub aporta el chain code, y con él se despeja la privada del padre a partir de la hija (abajo tienes la cuenta hecha con números reales). La cuenta 1 sobrevive porque está al otro lado de una derivación hardened.</>;
     case 'seed':
@@ -229,7 +229,7 @@ export function ExposureSigning() {
       <Takeaways items={[
         <>Cada input se firma con la <strong>privada hija</strong> de su dirección. La maestra no firma nunca (puede estar en una hardware wallet desconectada).</>,
         <>Una privada hija filtrada compromete <strong>solo esa dirección</strong>… siempre que tu <strong>xpub</strong> no se haya filtrado también.</>,
-        <>Trata la xpub como algo <strong>privado</strong>: no puede gastar, pero revela todo tu historial, y combinada con una privada hija (o ante un ordenador cuántico) lo entrega todo.</>,
+        <>Trata la xpub como algo <strong>privado</strong>: no puede gastar, pero revela todo tu historial, y combinada con una privada hija (o ante quien sepa resolver el logaritmo discreto) lo entrega todo.</>,
       ]} />
 
       <GuideFooter step="exp-signing" />
