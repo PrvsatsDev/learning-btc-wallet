@@ -743,21 +743,26 @@
   grid-template-areas:
     "seed a1 mast a2 xprv g1 xpub"
     ".    .  .    .  d1   .  d2"
-    ".    .  .    .  privs gs pubs"
-    ".    .  .    .  .    .  h1"
-    ".    .  .    .  .    .  addrs";
+    ".    .  .    .  kids kids kids";
   align-items: center;
   gap: 0.3rem 0.2rem;
 }
 .ax-sum-seed { grid-area: seed; } .ax-sum-a1 { grid-area: a1; } .ax-sum-mast { grid-area: mast; }
 .ax-sum-a2 { grid-area: a2; } .ax-sum-xprv { grid-area: xprv; } .ax-sum-g1 { grid-area: g1; }
 .ax-sum-xpub { grid-area: xpub; } .ax-sum-d1 { grid-area: d1; } .ax-sum-d2 { grid-area: d2; }
-.ax-sum-privs { grid-area: privs; } .ax-sum-gs { grid-area: gs; } .ax-sum-pubs { grid-area: pubs; }
-.ax-sum-h1 { grid-area: h1; } .ax-sum-addrs { grid-area: addrs; }
+.ax-sum-kids { grid-area: kids; display: flex; flex-direction: column; gap: 0.6rem; }
 
-.ax-sum-stack { display: flex; flex-direction: column; gap: 0.35rem; align-self: stretch; }
-.ax-sum-gs { justify-content: space-around; }
-.ax-sum-gs .ax-sum-arrow { flex: 1; justify-content: center; }
+/* Cada hija en su fila: privada | ×G | pública ↓ dirección (hueco bajo la privada a propósito) */
+.ax-sum-kid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 2.6rem minmax(0, 1fr);
+  column-gap: 0.2rem;
+  align-items: start;
+}
+.ax-sum-kid-g { padding-top: 0.55rem; }
+.ax-sum-kid-right { display: flex; flex-direction: column; }
+.ax-sum-kid-down { font-size: 0.85rem; padding: 0.1rem 0; }
+.ax-sum-kid-down .ax-sum-note { font-size: 0.6rem; }
 
 .ax-sum-arrow {
   display: flex;
@@ -799,10 +804,9 @@
       "a2    a2 a2"
       "xprv  g1 xpub"
       "d1    .  d2"
-      "privs gs pubs"
-      ".     .  h1"
-      ".     .  addrs";
+      "kids  kids kids";
   }
+  .ax-sum-kid { grid-template-columns: minmax(0, 1fr) 2.2rem minmax(0, 1fr); }
   .ax-sum-h { display: none; }
   .ax-sum-v { display: inline; }
 }

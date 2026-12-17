@@ -287,31 +287,25 @@ export function ExposureKeys() {
           </div>
           <div className="ax-sum-d1 ax-sum-arrow">↓<span className="ax-sum-note">{branch === 0 ? '/0 recibir' : '/1 cambio'}</span></div>
           <div className="ax-sum-d2 ax-sum-arrow">↓<span className="ax-sum-note">sin privada</span></div>
-          <div className="ax-sum-privs ax-sum-stack">
+          <div className="ax-sum-kids">
             {kids.map(k => (
-              <div key={k.path} className="ax-mini ax-mini--secret">
-                <span className="ax-mini-title">Privada {k.path}</span>
-                <span className="ax-mini-sub ax-mono">{short(k.priv, 6, 4)}</span>
-              </div>
-            ))}
-          </div>
-          <div className="ax-sum-gs ax-sum-stack">
-            {kids.map(k => <div key={k.path} className="ax-sum-arrow ax-sum-g">×G<br />→</div>)}
-          </div>
-          <div className="ax-sum-pubs ax-sum-stack">
-            {kids.map(k => (
-              <div key={k.path} className="ax-mini ax-mini--public-spend">
-                <span className="ax-mini-title">Pública {k.path}</span>
-                <span className="ax-mini-sub ax-mono">{short(k.pub, 6, 4)}</span>
-              </div>
-            ))}
-          </div>
-          <div className="ax-sum-h1 ax-sum-arrow">↓<span className="ax-sum-note">HASH160 + bech32</span></div>
-          <div className="ax-sum-addrs ax-sum-stack">
-            {kids.map(k => (
-              <div key={k.path} className="ax-mini ax-mini--public">
-                <span className="ax-mini-title">Dirección {k.path}</span>
-                <span className="ax-mini-sub ax-mono">{short(k.address, 8, 6)}</span>
+              <div key={k.path} className="ax-sum-kid">
+                <div className="ax-mini ax-mini--secret">
+                  <span className="ax-mini-title">Privada {k.path}</span>
+                  <span className="ax-mini-sub ax-mono">{short(k.priv, 6, 4)}</span>
+                </div>
+                <div className="ax-sum-arrow ax-sum-g ax-sum-kid-g">×G<br />→</div>
+                <div className="ax-sum-kid-right">
+                  <div className="ax-mini ax-mini--public-spend">
+                    <span className="ax-mini-title">Pública {k.path}</span>
+                    <span className="ax-mini-sub ax-mono">{short(k.pub, 6, 4)}</span>
+                  </div>
+                  <div className="ax-sum-arrow ax-sum-kid-down">↓<span className="ax-sum-note">HASH160 + bech32</span></div>
+                  <div className="ax-mini ax-mini--public">
+                    <span className="ax-mini-title">Dirección {k.path}</span>
+                    <span className="ax-mini-sub ax-mono">{short(k.address, 8, 6)}</span>
+                  </div>
+                </div>
               </div>
             ))}
           </div>
