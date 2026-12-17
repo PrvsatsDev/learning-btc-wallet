@@ -201,7 +201,7 @@ export function ExposureMultisig() {
             <tr><td className="ax-cmp-type">Al gastar se publica</td><td><strong>1</strong> pública</td><td>las <strong>3</strong> públicas de esa dirección</td></tr>
             <tr><td className="ax-cmp-type">Para robar lo que quede</td><td>romper <strong>1</strong> clave</td><td>romper <strong>2</strong> de las 3</td></tr>
             <tr><td className="ax-cmp-type">Otras direcciones</td><td>no les afecta</td><td>no les afecta</td></tr>
-            <tr><td className="ax-cmp-type">La xpub</td><td>sale de la semilla: no hace falta guardarla</td><td><strong>hay que guardar el descriptor</strong> (las 3 xpubs), y en varias copias</td></tr>
+            <tr><td className="ax-cmp-type">La xpub</td><td>se recalcula desde la semilla, si la wallet sigue los estándares (ruta y tipo de dirección)</td><td><strong>hay que guardar el descriptor</strong> (las 3 xpubs), y en varias copias</td></tr>
           </tbody>
         </table>
         <Tech>
@@ -224,7 +224,22 @@ export function ExposureMultisig() {
 
       <Section label="El descriptor" title="Guárdalo… pero ojo dónde">
         <p>
-          En una wallet de una firma, la xpub sale sola de la semilla. En multisig no basta con
+          En una wallet de una firma parece que la xpub "sale sola" de la semilla, pero no es
+          magia: la wallet la encuentra porque sigue un <strong>estándar</strong> que dice dónde
+          buscar. Con BIP84 sabe que la ruta es <code>m/84'/0'/0'</code> y que las direcciones son
+          bc1q, así que deriva esa xpub y mira si las direcciones tienen historial. Si tu wallet
+          original usó otra ruta, otra cuenta, otro tipo de dirección o una passphrase, la nueva no
+          "encontrará" nada aunque la semilla sea correcta.
+        </p>
+        <Tech>
+          Las wallets prueban varias rutas estándar (BIP44, 49, 84, 86) y recorren direcciones hasta
+          encontrar unas cuantas seguidas sin uso (el gap limit, normalmente 20). Por eso, incluso
+          en una firma, conviene apuntar junto a la semilla qué wallet usaste o el descriptor
+          (por ejemplo <code>wpkh([huella/84'/0'/0']xpub…/&lt;0;1&gt;/*)</code>). Ese apunte tiene los
+          mismos riesgos que en multisig, aunque con una sola xpub.
+        </Tech>
+        <p>
+          En multisig no hay estándar que lo arregle: no basta con
           las semillas: el <strong>descriptor</strong> (las 3 xpubs + la regla 2-de-3) es imprescindible.
           Con 2 de las 3 semillas tienes 2 xpubs, pero sin la tercera no puedes reconstruir el
           script: no encuentras tus direcciones ni puedes gastar. Por eso se dice que no hay que
