@@ -25,6 +25,12 @@ import { UtxoTimelineExplorer } from './components/UtxoTimelineExplorer';
 import { QuantumAuditor } from './components/QuantumAuditor';
 import { BipReference } from './components/BipReference';
 import { DisclaimerBanner } from './components/DisclaimerBanner';
+import { ExposureKeys } from './components/exposure/ExposureKeys';
+import { ExposureSigning } from './components/exposure/ExposureSigning';
+import { ExposureLifecycle } from './components/exposure/ExposureLifecycle';
+import { ExposureCoinControl } from './components/exposure/ExposureCoinControl';
+import { ExposureCompare } from './components/exposure/ExposureCompare';
+import { LessonNavContext } from './lessonNav';
 import './App.css';
 
 type LessonId =
@@ -32,6 +38,7 @@ type LessonId =
   | 'ecdsa' | 'schnorr' | 'utxo' | 'transaction' | 'scripts' | 'hdwallet'
   | 'wallet-setup' | 'balance' | 'tx-builder' | 'entropy-audit'
   | 'multisig-guide' | 'multisig-explorer' | 'psbt-explorer' | 'taproot-multisig' | 'musig2' | 'timelock' | 'bip32-tree' | 'tx-flow' | 'utxo-timeline'
+  | 'exp-keys' | 'exp-signing' | 'exp-lifecycle' | 'exp-coin-control' | 'exp-compare'
   | 'quantum-audit'
   | 'bip-reference';
 
@@ -90,6 +97,17 @@ const phases: Phase[] = [
     ],
   },
   {
+    id: 'exposure',
+    label: 'Guía: direcciones y exposición',
+    lessons: [
+      { id: 'exp-keys', label: '1 · De la semilla a la dirección', component: ExposureKeys },
+      { id: 'exp-signing', label: '2 · Quién firma y qué cae', component: ExposureSigning },
+      { id: 'exp-lifecycle', label: '3 · Vida de una dirección', component: ExposureLifecycle },
+      { id: 'exp-coin-control', label: '4 · Coin control', component: ExposureCoinControl },
+      { id: 'exp-compare', label: '5 · Comparativa de tipos', component: ExposureCompare },
+    ],
+  },
+  {
     id: 'audits',
     label: 'Auditorías',
     lessons: [
@@ -110,6 +128,13 @@ function App() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const allLessons = phases.flatMap(p => p.lessons);
+
+  const goTo = (id: string) => {
+    if (!allLessons.some(l => l.id === id)) return;
+    setActiveLesson(id as LessonId);
+    setMenuOpen(false);
+    window.scrollTo({ top: 0 });
+  };
   const ActiveComponent = allLessons.find(l => l.id === activeLesson)!.component;
   const activeLessonLabel = allLessons.find(l => l.id === activeLesson)!.label;
 
@@ -172,7 +197,9 @@ function App() {
             <span className="nav-current-label">{activeLessonLabel}</span>
           </div>
 
-          <ActiveComponent />
+          <LessonNavContext.Provider value={goTo}>
+            <ActiveComponent />
+          </LessonNavContext.Provider>
 
           <footer className="app-footer">
             <span className="app-footer-mark" aria-hidden="true">₿</span>
