@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { generateMnemonic } from '../../crypto/hdwallet';
-import { accountContext, buildKeyPipeline, deriveLeaf, p2wpkhOf, type AccountContext } from '../../crypto/address-exposure';
+import { accountContext, buildKeyPipeline, deriveLeaf, p2wpkhOf, hex64, type AccountContext } from '../../crypto/address-exposure';
+import { compressPublicKey } from '../../crypto/secp256k1';
 import { GuideHeader, GuideFooter, Section, Legend, Tech, Takeaways } from './shared';
 import { demoContext, short } from './guide';
 
@@ -27,6 +28,17 @@ export function ExposureKeys() {
     }
     return rows;
   }, [ctx]);
+
+  // Resumen: tres hijas de la rama elegida
+  const kids = useMemo(() => [0, 1, 2].map(i => {
+    const leaf = deriveLeaf(ctx.account, branch, i);
+    return {
+      path: `/${branch}/${i}`,
+      priv: hex64(leaf.privateKey),
+      pub: compressPublicKey(leaf.publicKey),
+      address: p2wpkhOf(leaf.publicKey).address,
+    };
+  }), [ctx, branch]);
 
   const newSeed = () => {
     // Solo en memoria, mientras la pestaña esté abierta: nunca se guarda.
@@ -248,6 +260,67 @@ export function ExposureKeys() {
         <>La <strong>dirección SegWit es un hash de la pública</strong>, no la pública. Al recibir, la cadena solo ve el hash.</>,
         <>La <strong>xpub</strong> de tu cuenta genera todas tus direcciones, pero no puede gastar. Por encima de ella (la parte con <code>'</code>) no se puede subir sin la privada.</>,
       ]} />
+
+      <Section label="De un vistazo" title="Todo el camino en un diagrama">
+        <div className="ax-sum">
+          <div className="ax-sum-seed ax-mini ax-mini--secret">
+            <span className="ax-mini-title">Frase semilla</span>
+            <span className="ax-mini-sub">{p.words.slice(0, 3).join(' ')}…</span>
+          </div>
+          <div className="ax-sum-a1 ax-sum-arrow">→</div>
+          <div className="ax-sum-mast ax-mini ax-mini--secret">
+            <span className="ax-mini-title">Clave maestra</span>
+            <span className="ax-mini-sub ax-mono">m</span>
+          </div>
+          <div className="ax-sum-a2 ax-sum-arrow">
+            <span className="ax-sum-h">→</span><span className="ax-sum-v">↓</span>
+            <span className="ax-sum-note">84'/0'/0'</span>
+          </div>
+          <div className="ax-sum-xprv ax-mini ax-mini--secret">
+            <span className="ax-mini-title">xprv de la cuenta</span>
+            <span className="ax-mini-sub">firma</span>
+          </div>
+          <div className="ax-sum-g1 ax-sum-arrow ax-sum-g">×G<br />→</div>
+          <div className="ax-sum-xpub ax-mini ax-mini--private">
+            <span className="ax-mini-title">xpub de la cuenta</span>
+            <span className="ax-mini-sub">mira</span>
+          </div>
+          <div className="ax-sum-d1 ax-sum-arrow">↓<span className="ax-sum-note">{branch === 0 ? '/0 recibir' : '/1 cambio'}</span></div>
+          <div className="ax-sum-d2 ax-sum-arrow">↓<span className="ax-sum-note">sin privada</span></div>
+          <div className="ax-sum-privs ax-sum-stack">
+            {kids.map(k => (
+              <div key={k.path} className="ax-mini ax-mini--secret">
+                <span className="ax-mini-title">Privada {k.path}</span>
+                <span className="ax-mini-sub ax-mono">{short(k.priv, 6, 4)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="ax-sum-gs ax-sum-stack">
+            {kids.map(k => <div key={k.path} className="ax-sum-arrow ax-sum-g">×G<br />→</div>)}
+          </div>
+          <div className="ax-sum-pubs ax-sum-stack">
+            {kids.map(k => (
+              <div key={k.path} className="ax-mini ax-mini--public-spend">
+                <span className="ax-mini-title">Pública {k.path}</span>
+                <span className="ax-mini-sub ax-mono">{short(k.pub, 6, 4)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="ax-sum-h1 ax-sum-arrow">↓<span className="ax-sum-note">HASH160 + bech32</span></div>
+          <div className="ax-sum-addrs ax-sum-stack">
+            {kids.map(k => (
+              <div key={k.path} className="ax-mini ax-mini--public">
+                <span className="ax-mini-title">Dirección {k.path}</span>
+                <span className="ax-mini-sub ax-mono">{short(k.address, 8, 6)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <p className="ax-text" style={{ fontSize: '0.84rem', marginTop: '0.85rem', color: '#94a3b8' }}>
+          La columna de la izquierda firma; la de la derecha solo mira. Las dos columnas bajan en paralelo
+          y cada privada tiene su pública enfrente: la xpub llega a las mismas públicas sin tocar ninguna privada.
+        </p>
+      </Section>
 
       <GuideFooter step="exp-keys" />
     </div>

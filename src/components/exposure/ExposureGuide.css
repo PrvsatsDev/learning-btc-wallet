@@ -735,6 +735,78 @@
 .ax-infocard h3 { font-size: 0.95rem; color: #f1f5f9; margin-bottom: 0.4rem; display: flex; gap: 0.4rem; align-items: center; }
 .ax-infocard p { font-size: 0.85rem; color: #cbd5e1; line-height: 1.55; }
 
+/* ─── 1 · Diagrama resumen ("de un vistazo") ─── */
+
+.ax-sum {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1.6rem minmax(0, 1fr) 3rem minmax(0, 1.2fr) 2.6rem minmax(0, 1.2fr);
+  grid-template-areas:
+    "seed a1 mast a2 xprv g1 xpub"
+    ".    .  .    .  d1   .  d2"
+    ".    .  .    .  privs gs pubs"
+    ".    .  .    .  .    .  h1"
+    ".    .  .    .  .    .  addrs";
+  align-items: center;
+  gap: 0.3rem 0.2rem;
+}
+.ax-sum-seed { grid-area: seed; } .ax-sum-a1 { grid-area: a1; } .ax-sum-mast { grid-area: mast; }
+.ax-sum-a2 { grid-area: a2; } .ax-sum-xprv { grid-area: xprv; } .ax-sum-g1 { grid-area: g1; }
+.ax-sum-xpub { grid-area: xpub; } .ax-sum-d1 { grid-area: d1; } .ax-sum-d2 { grid-area: d2; }
+.ax-sum-privs { grid-area: privs; } .ax-sum-gs { grid-area: gs; } .ax-sum-pubs { grid-area: pubs; }
+.ax-sum-h1 { grid-area: h1; } .ax-sum-addrs { grid-area: addrs; }
+
+.ax-sum-stack { display: flex; flex-direction: column; gap: 0.35rem; align-self: stretch; }
+.ax-sum-gs { justify-content: space-around; }
+.ax-sum-gs .ax-sum-arrow { flex: 1; justify-content: center; }
+
+.ax-sum-arrow {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: #94a3b8;
+  font-size: 1.05rem;
+  line-height: 1.1;
+  text-align: center;
+}
+.ax-sum-g { font-size: 0.7rem; font-weight: 700; }
+.ax-sum-note { font-size: 0.66rem; color: #64748b; font-weight: 500; }
+.ax-sum-v { display: none; }
+
+.ax-mini {
+  background: var(--ax-deep);
+  border: 1px solid var(--ax-line);
+  border-left-width: 4px;
+  border-radius: 8px;
+  padding: 0.35rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ax-mini-title { font-size: 0.78rem; font-weight: 700; color: #f1f5f9; }
+.ax-mini-sub { font-size: 0.7rem; color: #94a3b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ax-mini .ax-mono { font-size: 0.68rem; word-break: normal; }
+.ax-mini--secret { border-left-color: var(--ax-secret); }
+.ax-mini--private { border-left-color: var(--ax-private); }
+.ax-mini--public-spend { border-left-color: var(--ax-pub); }
+.ax-mini--public { border-left-color: var(--ax-chain); }
+.ax-mini--public .ax-mini-sub { color: var(--ax-chain); }
+
+@media (max-width: 720px) {
+  .ax-sum {
+    grid-template-columns: minmax(0, 1fr) 2.2rem minmax(0, 1fr);
+    grid-template-areas:
+      "seed  a1 mast"
+      "a2    a2 a2"
+      "xprv  g1 xpub"
+      "d1    .  d2"
+      "privs gs pubs"
+      ".     .  h1"
+      ".     .  addrs";
+  }
+  .ax-sum-h { display: none; }
+  .ax-sum-v { display: inline; }
+}
+
 /* ─── Responsive ──────────────────────────────── */
 
 @media (max-width: 720px) {
