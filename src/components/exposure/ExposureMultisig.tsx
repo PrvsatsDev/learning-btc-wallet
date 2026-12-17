@@ -188,20 +188,27 @@ export function ExposureMultisig() {
           </div>
           <div className="ax-ms-scope-row is-warn">
             <span className="ax-ms-scope-k">Las xpubs</span>
-            <span>No van a la cadena. Pero en multisig <strong>se comparten</strong>: cada cosignatario y la app coordinadora guardan el descriptor con las 3 xpubs. Más copias, más sitios por donde se puede filtrar.</span>
+            <span>No van a la cadena. Pero en multisig <strong>se comparten</strong>: cada cosignatario y la app coordinadora guardan el descriptor con las 3 xpubs. Más copias, más sitios por donde se puede filtrar (lo vemos abajo).</span>
           </div>
         </div>
 
-        <div className="ax-ms-compare">
-          <div className="ax-infocard">
-            <h3>🔑 Una firma (P2WPKH)</h3>
-            <p>Gastar publica <strong>1 pública</strong>. Para robar lo que quede detrás hay que romper <strong>1 clave</strong>.</p>
-          </div>
-          <div className="ax-infocard">
-            <h3>🤝 2-de-3 (P2WSH)</h3>
-            <p>Gastar publica <strong>3 públicas</strong>. Para robar hay que romper <strong>2 de ellas</strong>: más trabajo, aunque el atacante elige las dos que quiera.</p>
-          </div>
-        </div>
+        <table className="ax-cmp ax-ms-table">
+          <thead>
+            <tr><th /><th>🔑 Una firma</th><th>🤝 Multisig 2-de-3</th></tr>
+          </thead>
+          <tbody>
+            <tr><td className="ax-cmp-type">Al recibir</td><td>solo el hash</td><td>solo el hash</td></tr>
+            <tr><td className="ax-cmp-type">Al gastar se publica</td><td><strong>1</strong> pública</td><td>las <strong>3</strong> públicas de esa dirección</td></tr>
+            <tr><td className="ax-cmp-type">Para robar lo que quede</td><td>romper <strong>1</strong> clave</td><td>romper <strong>2</strong> de las 3</td></tr>
+            <tr><td className="ax-cmp-type">Otras direcciones</td><td>no les afecta</td><td>no les afecta</td></tr>
+            <tr><td className="ax-cmp-type">La xpub</td><td>sale de la semilla: no hace falta guardarla</td><td><strong>hay que guardar el descriptor</strong> (las 3 xpubs), y en varias copias</td></tr>
+          </tbody>
+        </table>
+        <Tech>
+          Romper 2 claves cuesta el <em>doble</em>, no el cuadrado: cada una se ataca por separado.
+          La fuerza del multisig está en que hacen falta dos semillas para gastar, no en hacer más
+          difícil el ataque matemático.
+        </Tech>
         <p className="ax-text" style={{ fontSize: '0.86rem', marginTop: '0.75rem' }}>
           Así que "un gasto expone las 3" quiere decir las tres públicas <em>de esa dirección</em>, no
           las tres wallets enteras. Las reglas son las mismas de toda la guía: no reutilices
@@ -215,10 +222,68 @@ export function ExposureMultisig() {
         </Tech>
       </Section>
 
+      <Section label="El descriptor" title="Guárdalo… pero ojo dónde">
+        <p>
+          En una wallet de una firma, la xpub sale sola de la semilla. En multisig no basta con
+          las semillas: el <strong>descriptor</strong> (las 3 xpubs + la regla 2-de-3) es imprescindible.
+          Con 2 de las 3 semillas tienes 2 xpubs, pero sin la tercera no puedes reconstruir el
+          script: no encuentras tus direcciones ni puedes gastar. Por eso se dice que no hay que
+          perderlo y que conviene tener varias copias. Y cada copia es una xpub filtrable, por tres.
+        </p>
+        <div className="ax-tech" style={{ borderLeftStyle: 'solid', borderLeftColor: '#fbbf2466' }}>
+          <span className="ax-mono" style={{ color: '#fde68a' }}>
+            wsh(sortedmulti(2,[A/48'/0'/0'/2']{short(cosigners[0].xpub, 8, 4)}/&lt;0;1&gt;/*,[B/…]{short(cosigners[1].xpub, 8, 4)}/&lt;0;1&gt;/*,[C/…]{short(cosigners[2].xpub, 8, 4)}/&lt;0;1&gt;/*))
+          </span>
+        </div>
+
+        <div className="ax-xpub-cmp">
+          <div className="ax-xpub-col">
+            <h3>😱 Si lo pierdes</h3>
+            <div className="ax-xpub-sees">
+              <ul>
+                <li className="ko">✗ con 2 semillas no puedes reconstruir tus direcciones</li>
+                <li className="ko">✗ sin direcciones, no hay forma de gastar</li>
+                <li className="mid">~ salvo que uno de los cosignatarios o la app conserve una copia</li>
+              </ul>
+            </div>
+          </div>
+          <div className="ax-xpub-col">
+            <h3>🕵️ Si lo encuentra alguien</h3>
+            <div className="ax-xpub-sees">
+              <ul>
+                <li className="ok">✓ hoy no puede gastar nada: le faltan 2 semillas</li>
+                <li className="mid">~ ve <strong>toda</strong> la wallet: saldo, historial y direcciones futuras</li>
+                <li className="ko">✗ si cae el logaritmo discreto en 256 bits (cuántico o el posible ataque clásico), le bastan las 3 públicas de <strong>cuenta</strong> que trae: rompiendo 2, tiene la wallet entera, incluidas direcciones que nunca has gastado ni reutilizado</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div className="ax-callout ax-callout--warn">
+          <strong>Ese último punto es el importante:</strong> un descriptor filtrado se salta toda la
+          protección del hash que hemos visto en la guía. Ya no es exposición por dirección, es la
+          wallet completa.
+        </div>
+
+        <div className="ax-section-label" style={{ marginTop: '1rem' }}>Cómo equilibrar "no perderlo" y "no dejarlo por ahí"</div>
+        <ul className="ax-ms-tips">
+          <li><strong>Una copia junto a cada semilla</strong> (en el mismo sobre o la misma placa): quien la encuentre tiene una semilla y la visibilidad, pero no puede gastar.</li>
+          <li><strong>Nunca en la nube ni en el correo sin cifrar.</strong> Si guardas copias digitales, que vayan cifradas (Sparrow, por ejemplo, permite cifrar el fichero de la wallet con contraseña).</li>
+          <li><strong>Cuidado con la sincronización de las apps coordinadoras</strong>: comprueba si suben el descriptor a sus servidores y cómo lo protegen.</li>
+        </ul>
+        <Tech>
+          Para montar el multisig entre varias personas existe BIP129 (BSMS, Bitcoin Secure Multisig
+          Setup), un protocolo para intercambiar el descriptor de forma segura entre cosignatarios.
+          En una firma pasa algo parecido, pero en menor grado: al conectar una hardware wallet, el
+          fichero de la wallet guarda la xpub en tu ordenador.
+        </Tech>
+      </Section>
+
       <Takeaways items={[
         <>Una dirección multisig es el <strong>hash de un script</strong> que contiene las públicas de todos los cosignatarios.</>,
         <>Para gastar hay que publicar el <strong>script entero</strong>: también la pública del que no firma.</>,
-        <>La exposición es <strong>por dirección</strong>: las demás direcciones usan otras claves. Las xpubs no van a la cadena, pero se comparten entre cosignatarios.</>,
+        <>La exposición en la cadena es <strong>por dirección</strong>, igual que con una firma; para robar hay que romper 2 claves en vez de 1.</>,
+        <>El <strong>descriptor</strong> hay que guardarlo, pero cada copia expone las 3 xpubs: <strong>junto a las semillas, nunca en claro en la nube</strong>.</>,
       ]} />
 
       <GuideFooter step="exp-multisig" />

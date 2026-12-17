@@ -887,7 +887,16 @@
 .ax-ms-scope-row.is-bad { border-left-color: var(--ax-secret); }
 .ax-ms-scope-row.is-good { border-left-color: var(--ax-chain); }
 .ax-ms-scope-row.is-warn { border-left-color: var(--ax-private); }
-.ax-ms-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 0.85rem; }
+.ax-ms-table { margin-top: 0.85rem; table-layout: fixed; }
+.ax-ms-table th:first-child { width: 28%; }
+.ax-ms-table .ax-cmp-type { white-space: normal; }
+.ax-ms-table tbody tr { cursor: default; }
+.ax-ms-table tbody tr:hover td { background: transparent; }
+.ax-ms-table th:not(:first-child) { color: #f1f5f9; font-size: 0.78rem; text-transform: none; letter-spacing: 0; }
+.ax-ms-table td { color: #cbd5e1; }
+.ax-ms-table tr:last-child td { border-bottom: none; background: #fbbf240d; }
+.ax-ms-tips { margin: 0.3rem 0 0; padding-left: 1.2rem; font-size: 0.88rem; color: #cbd5e1; line-height: 1.55; }
+.ax-ms-tips li { margin: 0.3rem 0; }
 
 /* xpub y servidores (subsección 5) */
 .ax-xpub-cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 0.75rem; }
@@ -905,7 +914,9 @@
 @media (max-width: 720px) {
   .ax-ms-cos { gap: 0.3rem; }
   .ax-ms-cos .ax-mini-title { font-size: 0.7rem; }
-  .ax-ms-status, .ax-ms-compare, .ax-xpub-cmp { grid-template-columns: 1fr; }
+  .ax-ms-table { font-size: 0.78rem; }
+  .ax-ms-table td, .ax-ms-table th { padding: 0.45rem 0.3rem; }
+  .ax-ms-status, .ax-xpub-cmp { grid-template-columns: 1fr; }
   .ax-ms-scope-row { grid-template-columns: 1fr; gap: 0.2rem; }
 }
 
