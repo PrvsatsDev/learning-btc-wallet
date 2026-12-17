@@ -239,8 +239,8 @@ export function ExposureMultisig() {
           mismos riesgos que en multisig, aunque con una sola xpub.
         </Tech>
         <p>
-          En multisig no hay estándar que lo arregle: no basta con
-          las semillas: el <strong>descriptor</strong> (las 3 xpubs + la regla 2-de-3) es imprescindible.
+          En multisig, en cambio, ningún estándar lo arregla, porque falta información que no
+          está en tu semilla: el <strong>descriptor</strong> (las 3 xpubs + la regla 2-de-3) es imprescindible.
           Con 2 de las 3 semillas tienes 2 xpubs, pero sin la tercera no puedes reconstruir el
           script: no encuentras tus direcciones ni puedes gastar. Por eso se dice que no hay que
           perderlo y que conviene tener varias copias. Y cada copia es una xpub filtrable, por tres.
