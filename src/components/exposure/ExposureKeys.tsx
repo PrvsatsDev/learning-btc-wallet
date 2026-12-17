@@ -272,57 +272,80 @@ export function ExposureKeys() {
             <span className="ax-mini-title">Clave maestra</span>
             <span className="ax-mini-sub ax-mono">m</span>
           </div>
-          <div className="ax-sum-a2 ax-sum-arrow">
-            <span className="ax-sum-h">→</span><span className="ax-sum-v">↙</span>
-            <span className="ax-sum-note">84'/0'/0'</span>
+
+          {/* Ramificación: m ┬→ cuenta 0 / └→ cuenta 1 */}
+          <div className="ax-sum-br ax-sum-br0" aria-hidden="true">
+            <span className="ax-sum-br-label">84'/0'/0'</span>
+            <span className="ax-sum-br-arm" />
           </div>
-          <div className="ax-sum-more">
-            <span className="ax-sum-more-arrow">↓<span className="ax-sum-note">84'/0'/1'</span></span>
-            <div className="ax-mini ax-mini--ghost">
-              <span className="ax-mini-title">xprv de la cuenta 1</span>
-              <span className="ax-mini-sub">otra rama del mismo árbol</span>
+          <div className="ax-sum-br ax-sum-br1" aria-hidden="true">
+            <span className="ax-sum-br-label">84'/0'/1'</span>
+            <span className="ax-sum-br-arm" />
+          </div>
+
+          <div className="ax-sum-acc0 ax-acct">
+            <div className="ax-acct-head">
+              <span>Cuenta 0</span>
+              <span className="ax-mono">m/84'/0'/0'</span>
             </div>
-            <span className="ax-sum-dots">⋮</span>
-            <span className="ax-sum-note">más cuentas: 2', 3'…</span>
-          </div>
-          <div className="ax-sum-xprv ax-mini ax-mini--secret">
-            <span className="ax-mini-title">xprv de la cuenta</span>
-            <span className="ax-mini-sub">firma</span>
-          </div>
-          <div className="ax-sum-g1 ax-sum-arrow ax-sum-g">×G<br />→</div>
-          <div className="ax-sum-xpub ax-mini ax-mini--private">
-            <span className="ax-mini-title">xpub de la cuenta</span>
-            <span className="ax-mini-sub">mira</span>
-          </div>
-          <div className="ax-sum-d1 ax-sum-arrow">↓<span className="ax-sum-note">{branch === 0 ? '/0 recibir' : '/1 cambio'}</span></div>
-          <div className="ax-sum-d2 ax-sum-arrow">↓<span className="ax-sum-note">sin privada</span></div>
-          <div className="ax-sum-kids">
-            {kids.map(k => (
-              <div key={k.path} className="ax-sum-kid">
-                <div className="ax-mini ax-mini--secret">
-                  <span className="ax-mini-title">Privada {k.path}</span>
-                  <span className="ax-mini-sub ax-mono">{short(k.priv, 6, 4)}</span>
-                </div>
-                <div className="ax-sum-arrow ax-sum-g ax-sum-kid-g">×G<br />→</div>
-                <div className="ax-sum-kid-right">
-                  <div className="ax-mini ax-mini--public-spend">
-                    <span className="ax-mini-title">Pública {k.path}</span>
-                    <span className="ax-mini-sub ax-mono">{short(k.pub, 6, 4)}</span>
+            <div className="ax-acct-grid">
+              <div className="ax-sum-xprv ax-mini ax-mini--secret">
+                <span className="ax-mini-title">xprv de la cuenta</span>
+                <span className="ax-mini-sub">firma</span>
+              </div>
+              <div className="ax-sum-g1 ax-sum-arrow ax-sum-g">×G<br />→</div>
+              <div className="ax-sum-xpub ax-mini ax-mini--private">
+                <span className="ax-mini-title">xpub de la cuenta</span>
+                <span className="ax-mini-sub">mira</span>
+              </div>
+              <div className="ax-sum-d1 ax-sum-arrow">↓<span className="ax-sum-note">{branch === 0 ? '/0 recibir' : '/1 cambio'}</span></div>
+              <div className="ax-sum-d2 ax-sum-arrow">↓<span className="ax-sum-note">sin privada</span></div>
+              <div className="ax-sum-kids">
+                {kids.map(k => (
+                  <div key={k.path} className="ax-sum-kid">
+                    <div className="ax-mini ax-mini--secret">
+                      <span className="ax-mini-title">Privada {k.path}</span>
+                      <span className="ax-mini-sub ax-mono">{short(k.priv, 6, 4)}</span>
+                    </div>
+                    <div className="ax-sum-arrow ax-sum-g ax-sum-kid-g">×G<br />→</div>
+                    <div className="ax-sum-kid-right">
+                      <div className="ax-mini ax-mini--public-spend">
+                        <span className="ax-mini-title">Pública {k.path}</span>
+                        <span className="ax-mini-sub ax-mono">{short(k.pub, 6, 4)}</span>
+                      </div>
+                      <div className="ax-sum-arrow ax-sum-kid-down">↓<span className="ax-sum-note">HASH160 + bech32</span></div>
+                      <div className="ax-mini ax-mini--public">
+                        <span className="ax-mini-title">Dirección {k.path}</span>
+                        <span className="ax-mini-sub ax-mono">{short(k.address, 8, 6)}</span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="ax-sum-arrow ax-sum-kid-down">↓<span className="ax-sum-note">HASH160 + bech32</span></div>
-                  <div className="ax-mini ax-mini--public">
-                    <span className="ax-mini-title">Dirección {k.path}</span>
-                    <span className="ax-mini-sub ax-mono">{short(k.address, 8, 6)}</span>
-                  </div>
+                ))}
+                <div className="ax-sum-kid ax-sum-kid--more">
+                  <span className="ax-sum-dots">⋮</span>
+                  <span />
+                  <span className="ax-sum-dots">⋮</span>
+                  <span className="ax-sum-note ax-sum-more-note">/{branch}/3, /{branch}/4, … sin fin</span>
                 </div>
               </div>
-            ))}
-            <div className="ax-sum-kid ax-sum-kid--more">
-              <span className="ax-sum-dots">⋮</span>
-              <span />
-              <span className="ax-sum-dots">⋮</span>
-              <span className="ax-sum-note ax-sum-more-note">/{branch}/3, /{branch}/4, … sin fin</span>
             </div>
+          </div>
+
+          <div className="ax-sum-acc1 ax-acct ax-acct--ghost">
+            <div className="ax-acct-head">
+              <span>Cuenta 1</span>
+              <span className="ax-mono">m/84'/0'/1'</span>
+            </div>
+            <p className="ax-acct-text">
+              Otra rama del mismo árbol, con la misma estructura: su propia xprv y xpub, sus ramas
+              /0 y /1 y sus direcciones, sin ninguna relación visible con las de la cuenta 0. Por la
+              frontera hardened, la xpub de la cuenta 0 no llega hasta aquí.
+            </p>
+          </div>
+
+          <div className="ax-sum-more">
+            <span className="ax-sum-dots">⋮</span>
+            <span className="ax-sum-note">más cuentas: 2', 3'…</span>
           </div>
         </div>
         <p className="ax-text" style={{ fontSize: '0.84rem', marginTop: '0.85rem', color: '#94a3b8' }}>
