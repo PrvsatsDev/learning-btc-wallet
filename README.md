@@ -196,6 +196,24 @@ Cada explorador hace algo real y verificable: montar el descriptor y las direcci
 un gasto Taproot script-path y ejecutar el witness con el intérprete, o agregar n firmas
 MuSig2 y comprobar que verifican como una sola firma Schnorr.
 
+### Guía: direcciones y exposición
+
+Seis subsecciones encadenadas sobre qué es secreto, qué es privado y qué acaba publicado
+en la cadena, y por qué reutilizar direcciones (o gastar solo parte de las monedas de una
+dirección) deja la clave pública a la vista. Los detalles técnicos van en gris y se pueden ocultar.
+
+| Subsección | Qué muestra |
+|---|---|
+| **1 · De la semilla a la dirección** | Escalera privado ⟷ público (×G) con la frontera hardened, valores reales de la semilla BIP84 de ejemplo |
+| **2 · Quién firma y qué cae** | Cada input abre su candado con su propia clave; árbol de daños (privada hija, xpub clásica/cuántica, xpub + hija, semilla) y la recuperación **real** de la privada de la cuenta con xpub + una privada hija |
+| **3 · Vida de una dirección** | Paso a paso: uso correcto, reutilizar tras gastar, gasto parcial; qué hay en la cadena en cada paso |
+| **4 · Coin control** | Elegir/congelar monedas, vbytes y comisión P2WPKH reales, cambio y polvo, `avoidpartialspends`, heurística de entrada común |
+| **5 · Comparativa** | P2PK / P2PKH / P2SH-P2WPKH / P2WPKH / P2TR con los bytes reales del output; mempool, Taproot y la xpub frente a los servidores (derivar en local vs enviar la xpub) |
+| **6 · Multisig** | Dirección 2-de-3 P2WSH (xpubs → públicas → witnessScript → SHA256), elegir quién firma y ver que el gasto publica las 3 públicas de esa dirección; alcance real de la exposición |
+
+Código: `src/crypto/address-exposure.ts` (test `address-exposure.test.ts`, contra vectores BIP84),
+`src/components/exposure/`.
+
 ### Auditorías
 
 #### Exposición cuántica

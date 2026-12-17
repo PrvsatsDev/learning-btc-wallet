@@ -88,6 +88,17 @@ El objetivo NO es solo construirla — es entender cada concepto mientras la con
   probado contra Tor real (aislamiento por circuito y .onion de mempool.space OK)
   y en la app de escritorio (`npm run tauri dev`, 2026-12-05).
 
+### Guía: direcciones y exposición (fuera de fases)
+- [x] 6 subsecciones (grupo propio en la barra lateral): semilla → dirección,
+  quién firma / qué cae si se filtra (xpub + privada hija → privada de la cuenta,
+  calculado de verdad), vida de una dirección, coin control (gasto parcial,
+  `avoidpartialspends`, polvo, vbytes P2WPKH), comparativa de tipos (incl. xpub en local vs enviada
+  a un servidor) y multisig 2-de-3 (un gasto publica las 3 públicas de esa
+  dirección). Actualizada con las sospechas de dic. 2026 sobre curvas de 256 bits. Detalles
+  técnicos en gris y ocultables. Lógica en `src/crypto/address-exposure.ts`
+  (test contra vectores BIP84), UI en `src/components/exposure/`. Navegación
+  entre lecciones con `LessonNavContext` (`src/lessonNav.ts`).
+
 ### Ideas para una Fase 6
 - Silent Payments (BIP352) — ECDH sobre secp256k1
 - Etiquetas BIP329 (import/export)
