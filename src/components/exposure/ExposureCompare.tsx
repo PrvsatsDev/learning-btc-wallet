@@ -131,15 +131,16 @@ export function ExposureCompare() {
             <p>
               El output guarda el hash del script, pero al gastar se publica el script entero con
               <strong> todas</strong> las públicas, también las de los cofirmantes que no firmaron. En un
-              2-de-3, un solo gasto expone las 3.
+              2-de-3, un solo gasto expone las 3 de esa dirección.
             </p>
+            <button className="ax-btn" style={{ marginTop: '0.6rem' }} onClick={() => goTo('exp-multisig')}>Verlo paso a paso (6) →</button>
           </div>
           <div className="ax-infocard">
             <h3>👁 La xpub</h3>
             <p>
-              No está en la cadena, pero si se la das a un servidor (un explorador, una wallet
-              online), ese servidor tiene una clave pública de la que salen <strong>todas</strong> tus
-              direcciones. Usa tu propio nodo, o Tor, si vas a usarla fuera de casa.
+              No está en la cadena. El riesgo es entregársela a un servidor: entonces ese servidor
+              tiene una clave pública de la que salen <strong>todas</strong> tus direcciones. Ojo: usar
+              la xpub en tu wallet no implica entregarla. Lo vemos justo debajo.
             </p>
           </div>
           <div className="ax-infocard">
@@ -165,6 +166,64 @@ export function ExposureCompare() {
           Este mismo modelo es el que usa el auditor cuántico de esta web: deriva tus direcciones
           de cada tipo desde la xpub, consulta su historial y te dice cuáles tienen la pública a la
           vista y en qué transacción se publicó.
+        </Tech>
+      </Section>
+
+      <Section label="La xpub y los servidores" title="¿Y si meto mi xpub en Sparrow?">
+        <p>
+          Depende de <strong>dónde se derivan las direcciones</strong>. Hay dos formas de que una
+          wallet averigüe tu saldo a partir de la xpub, y no se parecen en nada:
+        </p>
+        <div className="ax-xpub-cmp">
+          <div className="ax-xpub-col">
+            <h3>💻 Deriva en local</h3>
+            <div className="ax-addr-sub">Sparrow, Electrum, Bitcoin Core, el auditor de esta web</div>
+            <div className="ax-xpub-flow">
+              <div className="ax-mini ax-mini--private"><span className="ax-mini-title">xpub</span><span className="ax-mini-sub">se queda en tu ordenador</span></div>
+              <div className="ax-sum-arrow">↓<span className="ax-sum-note">deriva /0/0, /0/1, … en local</span></div>
+              <div className="ax-mini ax-mini--public"><span className="ax-mini-title">direcciones sueltas</span><span className="ax-mini-sub">se consulta cada una por su scripthash</span></div>
+              <div className="ax-sum-arrow">↓<span className="ax-sum-note">por la red</span></div>
+              <div className="ax-mini"><span className="ax-mini-title">Servidor (Electrum / Esplora)</span></div>
+            </div>
+            <div className="ax-xpub-sees">
+              El servidor ve:
+              <ul>
+                <li className="ok">✓ no ve la xpub</li>
+                <li className="ok">✓ no ve ninguna pública: el scripthash es un hash del script, que en bc1q ya es un hash</li>
+                <li className="ok">✓ no puede calcular direcciones que no le hayas preguntado</li>
+                <li className="mid">~ sí ve qué direcciones pides desde la misma conexión, incluidas las que la wallet consulta por adelantado (gap limit), y puede deducir que son tuyas</li>
+              </ul>
+            </div>
+          </div>
+          <div className="ax-xpub-col">
+            <h3>☁️ Envía la xpub</h3>
+            <div className="ax-addr-sub">Exploradores con búsqueda por xpub; algunas apps de hardware wallet con su servidor por defecto (p. ej. Trezor Suite, Ledger Live)</div>
+            <div className="ax-xpub-flow">
+              <div className="ax-mini ax-mini--private"><span className="ax-mini-title">xpub</span><span className="ax-mini-sub">sale de tu ordenador</span></div>
+              <div className="ax-sum-arrow">↓<span className="ax-sum-note">por la red</span></div>
+              <div className="ax-mini"><span className="ax-mini-title">Servidor</span><span className="ax-mini-sub">deriva él todas las direcciones</span></div>
+            </div>
+            <div className="ax-xpub-sees">
+              El servidor ve:
+              <ul>
+                <li className="ko">✗ la xpub: todas tus direcciones, pasadas y futuras</li>
+                <li className="ko">✗ una clave pública (la de la cuenta): si algún día se resuelve el logaritmo discreto, de ahí sale la privada de la cuenta entera</li>
+                <li className="ko">✗ aunque cambies de servidor, el que la tuvo la sigue teniendo</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div className="ax-callout ax-callout--ok">
+          <strong>Sparrow con la xpub no la expone.</strong> Lo que sí filtra a un servidor público es
+          la <em>lista</em> de tus direcciones (privacidad). Para que no lo vea nadie, conéctalo a tu
+          propio nodo (tu servidor Electrum, por ejemplo en un Umbrel); Tor oculta tu IP, pero el
+          servidor sigue viendo qué direcciones van juntas.
+        </div>
+        <Tech>
+          Ojo con las funciones de sincronización o de multisig colaborativo de algunas apps
+          (Nunchuk, coordinadores de custodia compartida…): para que los cosignatarios compartan la
+          wallet, suben el descriptor, que lleva todas las xpubs, a sus servidores, normalmente
+          cifrado. Antes de activarlas, mira en su documentación qué se envía y quién puede leerlo.
         </Tech>
       </Section>
 

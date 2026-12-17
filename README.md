@@ -198,7 +198,7 @@ MuSig2 y comprobar que verifican como una sola firma Schnorr.
 
 ### Guía: direcciones y exposición
 
-Cinco subsecciones encadenadas sobre qué es secreto, qué es privado y qué acaba publicado
+Seis subsecciones encadenadas sobre qué es secreto, qué es privado y qué acaba publicado
 en la cadena, y por qué reutilizar direcciones (o gastar solo parte de las monedas de una
 dirección) deja la clave pública a la vista. Los detalles técnicos van en gris y se pueden ocultar.
 
@@ -208,7 +208,8 @@ dirección) deja la clave pública a la vista. Los detalles técnicos van en gri
 | **2 · Quién firma y qué cae** | Cada input abre su candado con su propia clave; árbol de daños (privada hija, xpub clásica/cuántica, xpub + hija, semilla) y la recuperación **real** de la privada de la cuenta con xpub + una privada hija |
 | **3 · Vida de una dirección** | Paso a paso: uso correcto, reutilizar tras gastar, gasto parcial; qué hay en la cadena en cada paso |
 | **4 · Coin control** | Elegir/congelar monedas, vbytes y comisión P2WPKH reales, cambio y polvo, `avoidpartialspends`, heurística de entrada común |
-| **5 · Comparativa** | P2PK / P2PKH / P2SH-P2WPKH / P2WPKH / P2TR con los bytes reales del output; multisig, xpub y mempool |
+| **5 · Comparativa** | P2PK / P2PKH / P2SH-P2WPKH / P2WPKH / P2TR con los bytes reales del output; mempool, Taproot y la xpub frente a los servidores (derivar en local vs enviar la xpub) |
+| **6 · Multisig** | Dirección 2-de-3 P2WSH (xpubs → públicas → witnessScript → SHA256), elegir quién firma y ver que el gasto publica las 3 públicas de esa dirección; alcance real de la exposición |
 
 Código: `src/crypto/address-exposure.ts` (test `address-exposure.test.ts`, contra vectores BIP84),
 `src/components/exposure/`.

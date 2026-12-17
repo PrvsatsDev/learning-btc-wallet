@@ -420,3 +420,47 @@ export function simulateSpend(req: SpendRequest): SpendResult {
   }
   return { ...base, error: 'insufficient', vsize: txVsize(n, 2), weight: txWeight(n, 2), fee: feeWith, missing: -leftover };
 }
+
+// ─── 6. Multisig: qué publica un gasto ──────────────────────
+
+/**
+ * Tres cosignatarios de ejemplo para un 2-de-3 P2WSH `wsh(sortedmulti(2,A,B,C))`.
+ * Cada uno tiene su propia semilla (aquí, sha256 de una etiqueta: claves de juguete,
+ * públicas) y su xpub BIP48 m/48'/0'/0'/2'. La dirección i combina la hija /0/i de
+ * los tres; el output guarda solo SHA256(witnessScript).
+ */
+export interface Cosigner {
+  name: 'A' | 'B' | 'C';
+  account: HDNode;     // m/48'/0'/0'/2'
+  xpub: string;
+}
+
+export function demoCosigners(): Cosigner[] {
+  return (['A', 'B', 'C'] as const).map(name => {
+    const seed = hexToBytes(sha256(new TextEncoder().encode(`guia-exposicion/cosignatario-${name}`)).hash);
+    const m = masterKeyFromSeed(seed);
+    const account = deriveChild(deriveChild(deriveChild(deriveChild(m, 48, true), 0, true), 0, true), 2, true);
+    return { name, account, xpub: serializeXpub(account, true) };
+  });
+}
+
+export interface MultisigAddress {
+  index: number;
+  pubs: { name: 'A' | 'B' | 'C'; pub: string }[];   // en el orden del script (BIP67)
+  witnessScript: string;
+  address: string;
+}
+
+/** Dirección 2-de-3 P2WSH en /0/index: claves ordenadas (sortedmulti) y script completo. */
+export function multisigAddressAt(cosigners: Cosigner[], index: number,
+  build: (pubs: Point[]) => { publicKeys?: string[]; exposedKey: string; address: string | null }): MultisigAddress {
+  const named = cosigners.map(c => ({ name: c.name, pub: compressPublicKey(deriveLeaf(c.account, 0, index).publicKey) }));
+  const d = build(cosigners.map(c => deriveLeaf(c.account, 0, index).publicKey));
+  const order = d.publicKeys ?? named.map(n => n.pub);
+  return {
+    index,
+    pubs: order.map(pub => named.find(n => n.pub === pub)!),
+    witnessScript: d.exposedKey,
+    address: d.address ?? '',
+  };
+}

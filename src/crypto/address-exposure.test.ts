@@ -12,8 +12,9 @@
 import {
   DEMO_MNEMONIC, accountContext, buildKeyPipeline, deriveLeaf, recoverParentPrivateKey,
   hex64, blastRadius, BLAST_TREE, txVsize, simulateSpend, replayLife, LIFE_SCENARIOS,
-  type WalletCoin,
+  type WalletCoin, demoCosigners, multisigAddressAt,
 } from './address-exposure';
+import { deriveMultisigScript } from './quantum-exposure';
 import { getPublicKey } from './secp256k1';
 import { deriveChild } from './hdwallet';
 import { base58Decode } from './base58';
@@ -115,6 +116,17 @@ check('cambio por debajo del polvo → sin output de cambio, va a comisión',
 check('mezclar A y B las enlaza', s5.linkedAddresses.length === 2);
 
 check('sin selección → error', simulateSpend({ ...base, selected: [] }).error === 'no-selection');
+
+// ─── 6. Multisig 2-de-3 ─────────────────────────────────────
+const cos = demoCosigners();
+const build = (pubs: Parameters<typeof deriveMultisigScript>[0]) => deriveMultisigScript(pubs, { m: 2, n: 3, sorted: true }, 'p2wsh-multi', true);
+const ms0 = multisigAddressAt(cos, 0, build);
+const ms1 = multisigAddressAt(cos, 1, build);
+check('multisig: dirección P2WSH (bc1q, 62 caracteres)', ms0.address.startsWith('bc1q') && ms0.address.length === 62, ms0.address);
+check('multisig: el witnessScript contiene las 3 públicas', ms0.pubs.length === 3 && ms0.pubs.every(p => ms0.witnessScript.includes(p.pub)));
+check('multisig: witnessScript = OP_2 … OP_3 OP_CHECKMULTISIG', ms0.witnessScript.startsWith('52') && ms0.witnessScript.endsWith('53ae'));
+check('multisig: claves en orden BIP67', ms0.pubs.map(p => p.pub).join() === [...ms0.pubs.map(p => p.pub)].sort().join());
+check('multisig: /0/1 usa otras 3 públicas', ms1.pubs.every(p => !ms0.witnessScript.includes(p.pub)));
 
 console.log(failed ? '\nRESULTADO: FALLOS ✗' : '\nRESULTADO: TODO OK ✓');
 if (failed) process.exit(1);

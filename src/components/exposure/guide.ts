@@ -10,6 +10,7 @@ export const GUIDE_STEPS = [
   { id: 'exp-lifecycle', short: 'Vida de una dirección' },
   { id: 'exp-coin-control', short: 'Coin control' },
   { id: 'exp-compare', short: 'Comparativa' },
+  { id: 'exp-multisig', short: 'Multisig' },
 ] as const;
 
 export type GuideStepId = (typeof GUIDE_STEPS)[number]['id'];

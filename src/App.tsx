@@ -30,6 +30,7 @@ import { ExposureSigning } from './components/exposure/ExposureSigning';
 import { ExposureLifecycle } from './components/exposure/ExposureLifecycle';
 import { ExposureCoinControl } from './components/exposure/ExposureCoinControl';
 import { ExposureCompare } from './components/exposure/ExposureCompare';
+import { ExposureMultisig } from './components/exposure/ExposureMultisig';
 import { LessonNavContext } from './lessonNav';
 import './App.css';
 
@@ -38,7 +39,7 @@ type LessonId =
   | 'ecdsa' | 'schnorr' | 'utxo' | 'transaction' | 'scripts' | 'hdwallet'
   | 'wallet-setup' | 'balance' | 'tx-builder' | 'entropy-audit'
   | 'multisig-guide' | 'multisig-explorer' | 'psbt-explorer' | 'taproot-multisig' | 'musig2' | 'timelock' | 'bip32-tree' | 'tx-flow' | 'utxo-timeline'
-  | 'exp-keys' | 'exp-signing' | 'exp-lifecycle' | 'exp-coin-control' | 'exp-compare'
+  | 'exp-keys' | 'exp-signing' | 'exp-lifecycle' | 'exp-coin-control' | 'exp-compare' | 'exp-multisig'
   | 'quantum-audit'
   | 'bip-reference';
 
@@ -105,6 +106,7 @@ const phases: Phase[] = [
       { id: 'exp-lifecycle', label: '3 · Vida de una dirección', component: ExposureLifecycle },
       { id: 'exp-coin-control', label: '4 · Coin control', component: ExposureCoinControl },
       { id: 'exp-compare', label: '5 · Comparativa de tipos', component: ExposureCompare },
+      { id: 'exp-multisig', label: '6 · Multisig', component: ExposureMultisig },
     ],
   },
   {

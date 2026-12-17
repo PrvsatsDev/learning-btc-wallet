@@ -852,6 +852,63 @@
   .ax-acct { padding: 0.5rem 0.5rem 0.7rem; }
 }
 
+/* ══════════ 6 · Multisig ══════════ */
+
+.ax-ms-diagram { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; }
+.ax-ms-cos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; width: 100%; }
+.ax-ms-col { display: flex; flex-direction: column; align-items: stretch; gap: 0.2rem; }
+.ax-ms-merge { color: #64748b; font-size: 1.1rem; letter-spacing: 0.3rem; }
+.ax-ms-wscript, .ax-ms-addr { width: 100%; max-width: 34rem; }
+.ax-ms-addr { max-width: 24rem; }
+
+.ax-ms-script { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; margin-top: 0.35rem; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.74rem; }
+.ax-ms-key { border: 1px solid #38bdf866; background: #38bdf814; color: #bae6fd; border-radius: 5px; padding: 0.05rem 0.35rem; white-space: nowrap; }
+.ax-ms-key b { color: #fff; }
+.ax-ms-key.is-exposed { border-color: var(--ax-secret); background: #f8717140; color: #fff; }
+.ax-ms-key.is-nosign { outline: 2px dashed #fbbf24; outline-offset: 1px; }
+
+.ax-ms-signers { display: inline-flex; gap: 0.35rem; }
+.ax-ms-signer { background: var(--ax-deep); border: 1px solid var(--ax-line); color: #94a3b8; border-radius: 8px; padding: 0.3rem 0.65rem; font-weight: 700; cursor: pointer; }
+.ax-ms-signer.is-on { border-color: #f7931a; color: #f7931a; background: #f7931a14; }
+
+.ax-ms-witness { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.3rem; align-items: center; }
+.ax-ms-wit { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.74rem; border: 1px solid #475569; border-radius: 6px; padding: 0.15rem 0.45rem; color: #cbd5e1; }
+.ax-ms-wit--muted { color: #64748b; border-style: dashed; }
+.ax-ms-wit--script { border-color: #f8717166; padding: 0.3rem 0.45rem; }
+.ax-ms-wit--script .ax-ms-script { margin-top: 0; }
+
+.ax-ms-status { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; margin-top: 0.85rem; }
+.ax-ms-st { display: flex; gap: 0.5rem; align-items: flex-start; background: var(--ax-deep); border: 1px solid var(--ax-line); border-radius: 10px; padding: 0.5rem 0.6rem; font-size: 0.85rem; }
+.ax-ms-st.is-open { border-color: #f8717166; }
+
+.ax-ms-scope { display: flex; flex-direction: column; gap: 0.45rem; }
+.ax-ms-scope-row { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0.75rem; padding: 0.6rem 0.75rem; border-radius: 10px; background: var(--ax-deep); border-left: 4px solid; font-size: 0.86rem; line-height: 1.5; color: #cbd5e1; }
+.ax-ms-scope-k { font-weight: 700; color: #f1f5f9; }
+.ax-ms-scope-row.is-bad { border-left-color: var(--ax-secret); }
+.ax-ms-scope-row.is-good { border-left-color: var(--ax-chain); }
+.ax-ms-scope-row.is-warn { border-left-color: var(--ax-private); }
+.ax-ms-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 0.85rem; }
+
+/* xpub y servidores (subsección 5) */
+.ax-xpub-cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 0.75rem; }
+.ax-xpub-col { background: var(--ax-deep); border: 1px solid var(--ax-line); border-radius: 12px; padding: 0.8rem; }
+.ax-xpub-col h3 { font-size: 0.92rem; color: #f1f5f9; margin-bottom: 0.25rem; }
+.ax-xpub-col .ax-addr-sub { margin-bottom: 0.6rem; }
+.ax-xpub-flow { display: flex; flex-direction: column; align-items: stretch; gap: 0.15rem; }
+.ax-xpub-sees { margin-top: 0.6rem; font-size: 0.82rem; line-height: 1.5; }
+.ax-xpub-sees li { margin: 0.15rem 0; }
+.ax-xpub-sees .ok { color: var(--ax-chain); }
+.ax-xpub-sees .ko { color: var(--ax-secret); }
+.ax-xpub-sees .mid { color: var(--ax-private); }
+.ax-xpub-sees ul { list-style: none; padding: 0; margin: 0.2rem 0 0; }
+
+@media (max-width: 720px) {
+  .ax-ms-cos { gap: 0.3rem; }
+  .ax-ms-cos .ax-mini-title { font-size: 0.7rem; }
+  .ax-ms-status, .ax-ms-compare, .ax-xpub-cmp { grid-template-columns: 1fr; }
+  .ax-ms-scope-row { grid-template-columns: 1fr; gap: 0.2rem; }
+}
+
 /* ─── Responsive ──────────────────────────────── */
 
 @media (max-width: 720px) {
