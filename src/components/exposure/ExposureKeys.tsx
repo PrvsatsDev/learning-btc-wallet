@@ -29,8 +29,8 @@ export function ExposureKeys() {
     return rows;
   }, [ctx]);
 
-  // Resumen: tres hijas de la rama elegida
-  const kids = useMemo(() => [0, 1, 2].map(i => {
+  // Resumen: dos hijas de la rama elegida
+  const kids = useMemo(() => [0, 1].map(i => {
     const leaf = deriveLeaf(ctx.account, branch, i);
     return {
       path: `/${branch}/${i}`,
@@ -325,7 +325,7 @@ export function ExposureKeys() {
                   <span className="ax-sum-dots">⋮</span>
                   <span />
                   <span className="ax-sum-dots">⋮</span>
-                  <span className="ax-sum-note ax-sum-more-note">/{branch}/3, /{branch}/4, … sin fin</span>
+                  <span className="ax-sum-note ax-sum-more-note">/{branch}/2, /{branch}/3, … sin fin</span>
                 </div>
               </div>
             </div>
